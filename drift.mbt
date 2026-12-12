@@ -29,7 +29,7 @@ pub fn trend(
   if window < 16 ||
     window > 262144 ||
     a.length() != b.length() ||
-    limit < 0 ||
+    limit <= 0 ||
     limit > window / 2 {
     return None
   }

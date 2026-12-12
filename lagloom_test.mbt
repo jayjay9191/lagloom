@@ -80,3 +80,9 @@ test "fit drift despite a silent window and a misplaced clip" {
   assert_true(@lagloom.trend(a, b, 4096, 10) is None)
   assert_true(@lagloom.trend(a, Array::make(a.length(), 0.0), 1024, 10) is None)
 }
+
+///|
+test "a drift search cannot infer zero drift without a lag range" {
+  let a = noise(512, 12)
+  assert_true(@lagloom.trend(a, a, 64, 0) is None)
+}
