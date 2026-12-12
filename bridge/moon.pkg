@@ -1,0 +1,8 @@
+import {
+  "jayjay9191/lagloom" @lib,
+  "moonbitlang/core/json",
+}
+
+options(
+  link: { "js": { "exports": [ "run" ], "format": "cjs" } },
+)

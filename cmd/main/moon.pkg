@@ -1,0 +1,6 @@
+import {
+  "jayjay9191/lagloom" @lib,
+  "moonbitlang/core/json",
+}
+
+pkgtype(kind: "executable")

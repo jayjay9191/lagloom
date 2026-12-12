@@ -1,0 +1,28 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "jayjay9191/lagloom"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn estimate(Array[Double], Array[Double], Int32) -> Estimate?
+
+// Errors
+
+// Types and methods
+#derive(@debug.Debug, @json.ToJson)
+pub struct Estimate {
+  lag : Int32
+  peak : Double
+  runner : Double
+  rho : Double
+  overlap : Int32
+  rival : Double
+  reliable : Bool
+}
+
+// Type aliases
+
+// Traits

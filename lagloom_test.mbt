@@ -1,0 +1,61 @@
+///|
+fn noise(n : Int32, seed : Int32) -> Array[Double] {
+  let mut x = seed
+  Array::makei(n, _ => {
+    x = x * 48271 % 32749
+    x.to_double() / 16374.0 - 1.0
+  })
+}
+
+///|
+test "lag direction, offset, gain and inverted polarity on unequal shift signs" {
+  let a = noise(503, 19)
+  let hiss = noise(503, 97)
+  for shift in [-90, -7, 0, 1, 87] {
+    let b = Array::makei(503, i => {
+      let j = i - shift
+      1.5 + 0.05 * hiss[i] - (if j < 0 || j >= 503 { 0.0 } else { 0.45 * a[j] })
+    })
+    let result = @lagloom.estimate(a, b, 90).unwrap()
+    assert_eq(result.lag, shift)
+    assert_eq(result.overlap, 503 - shift.abs())
+    assert_true(result.rho < -0.95 && result.reliable)
+    assert_eq(@lagloom.estimate(b, a, 90).unwrap().lag, -shift)
+  }
+}
+
+///|
+test "silence, DC, tiny inputs, invalid ranges, and non-finite input" {
+  let a = noise(32, 31)
+  for b in [Array::make(32, 1.0), Array::make(32, 0.0), noise(31, 19)] {
+    assert_true(@lagloom.estimate(a, b, 8) is None)
+  }
+  assert_true(@lagloom.estimate(a, a, 17) is None)
+  assert_true(@lagloom.estimate(a, a, -1) is None)
+  assert_true(@lagloom.estimate([0.0], [0.0], 0) is None)
+  a[4] = 0.0 / 0.0
+  assert_true(@lagloom.estimate(a, a, 0) is None)
+}
+
+///|
+test "a repeated waveform must not suggest automatic alignment" {
+  let a = Array::makei(512, i => (i % 16).to_double())
+  let r = @lagloom.estimate(a, a, 64).unwrap()
+  assert_true(!r.reliable && r.rival > 0.99)
+}
+
+///|
+test "quiet tracks, zero range and unrelated tracks" {
+  let a = noise(512, 42)
+  let b = a.map(v => v * 1.0e-150)
+  assert_true(@lagloom.estimate(a, b, 0).unwrap().reliable)
+  assert_true(!@lagloom.estimate(a, noise(512, 111), 128).unwrap().reliable)
+}
+
+///|
+test "half-window boundary and shifts outside the search range" {
+  let a = noise(512, 3)
+  let b = Array::makei(512, i => if i < 256 { 0.0 } else { a[i - 256] })
+  assert_eq(@lagloom.estimate(a, b, 256).unwrap().lag, 256)
+  assert_true(!@lagloom.estimate(a, b, 100).unwrap().reliable)
+}
