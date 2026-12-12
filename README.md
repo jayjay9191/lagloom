@@ -2,6 +2,12 @@
 
 **Audio delay, polarity and drift estimation in pure MoonBit.** 给录屏、播客和多机位剪辑提供样点级时间校准建议。两个输入必须来自同一内容、采样率一致。演示只预览波形，不写回源音频。
 
+[![verify](https://github.com/jayjay9191/lagloom/actions/workflows/verify.yml/badge.svg)](https://github.com/jayjay9191/lagloom/actions/workflows/verify.yml)
+
+![离线演示](demo/preview.png)
+
+**0.2.0 更新**　分数延迟与双谱打包、漂移诊断、真实语音回放、新增时钟漂移演示。
+
 ## 从源代码复跑
 
 使用 MoonBit 工具链，命令行桥接和演示构建另需 Node.js 20+。核心库只依赖 MoonBit 标准库。已在 Windows 的 moon 0.1.20261117、moonc 0.10.21、Node.js 24 下验证。原生目标需要本机 C 工具链。
@@ -12,12 +18,13 @@ moon test --target wasm,wasm-gc,js
 moon test --target native
 moon build --target js --release
 node demo/build.cjs
+python -m pip install numpy
 python verify.py
 ```
 
 双击生成的 `demo.html`，无需服务器。源模板 `demo/index.html` 需要经过构建。只用库时，将本地模块接入 MoonBit workspace，按 `cmd/main/moon.pkg` 导入，示例调用见 `cmd/main/main.mbt`。
 
-命令行读取 JSONL，一行一个请求。PowerShell 示例为 `Get-Content example.jsonl | node cli.cjs`，POSIX 终端用 `node cli.cjs < example.jsonl`。
+命令行读取 JSONL，一行一个请求。未知字段、重复键和额外命令行参数均按错误处理。PowerShell 示例为 `Get-Content example.jsonl | node cli.cjs`，POSIX 终端用 `node cli.cjs < example.jsonl`。
 
 独立对照需要 Python 3.10+ 与 NumPy（`python -m pip install numpy`）。演示可导入两个浏览器能解码的 WAV 文件，每个上限 12 MB。浏览器解码到 48 kHz，按文件选择器给出的 A、B 顺序取首声道，截取共同起点起最多 2 秒，搜索半窗以内、最多 ±0.5 秒。较长素材请先剪出同一次拍手或讲话所在区间。
 
@@ -31,9 +38,18 @@ python verify.py
 
 - `estimate(a, b, limit)` 返回可选的 Estimate。A、B 是等长 Double 数组，16–262144 点，limit 为 0 到半窗长的整数。拒绝非有限值、静音、近似常量和无共同频谱。JSONL 字段为 `a`、`b`、`limit`。非法请求或无估计输出 null，进程退出码为 2。
 - `lag > 0` 表示 B 晚到，需把 B 向左移动 lag 个采样点。毫秒数等于 lag × 1000 / 采样率。rho 是在实际重叠段重算的 Pearson 相关系数，负值提示反相。peak、runner 是 PHAT 主次峰绝对值，rival 是与主峰相隔超过 2 点的最强平均互乘候选的相关系数绝对值。
-- `trend(a, b, window, limit)` 或 `node cli.cjs --drift 1024` 使用 5–128 个不重叠完整窗口，不计尾部残片。返回零时刻截距 offset（点）、ppm、可靠窗数 accepted、内点数 inliers 和总窗数 windows。正 ppm 表示 B 越来越晚。至少 4 个可靠窗且占多数，以窗中心为时间轴，对两两斜率取中位数，再取截距中位数。残差不超过 1 点的窗口必须占全部窗口过半、可靠窗至少三分之二，否则无估计。无效或静音窗跳过。窗口太短会产生量化误差，窗内明显变速也可能导致拒判。
-- 核心先按峰值缩放和去直流，零填充到至少 2N−1 点，计算共轭交叉谱，抑制低于相对阈值的频点并做相位归一化。反变换后按绝对峰值估计整数延迟。每窗时间 O(N log N)，空间 O(N)。漂移拟合另需 O(W² log W) 时间和 O(W²) 空间。
-- reliable 是经验筛选（峰值 ≥ 0.12，超过次峰的 1.5 倍，|rho| ≥ 0.6，rival < 0.95 × |rho|）。它不能保证消除混响、超出范围、纯音或节拍重复引起的全部误判，也不表示概率。不做亚采样估计、音频重采样输出或自动剪辑。
+- `trend(a, b, window, limit)` 或 `node cli.cjs --drift 1024` 要求 limit > 0，使用 5–128 个不重叠完整窗口，不计尾部残片。返回零时刻截距 offset（点）、ppm、可靠窗数 accepted、内点数 inliers 和总窗数 windows。span 表示首末可靠窗中心的采样点距离，median_error 是可靠窗拟合残差绝对值的中位数。正 ppm 表示 B 越来越晚。至少 4 个可靠窗且占多数，以窗中心为时间轴，对两两斜率取中位数，再取截距中位数。残差不超过 1 点的窗口必须占全部窗口过半、可靠窗至少三分之二，否则无估计。无效或静音窗跳过。窗口太短会产生量化误差，窗内明显变速也可能导致拒判。
+- 核心先按峰值缩放和去直流，零填充到至少 2N−1 点，计算共轭交叉谱，抑制低于相对阈值的频点并做相位归一化。将 PHAT 谱与缩放的普通互谱作为两个厄米对称谱合并，一次复数逆变换的实部和虚部分别给出两条曲线。按绝对峰值估计整数延迟。每窗时间 O(N log N)，空间 O(N)。漂移拟合另需 O(W² log W) 时间和 O(W²) 空间。
+- fractional 用有符号的三点 sinc 峰插值，修正限制在 ±0.5 点，搜索边界保留整数值。窄带信号可能偏离 sinc 假设。漂移拟合、波形平移和可靠性判断仍用整数延迟。
+- reliable 是经验筛选（峰值 ≥ 0.12，超过次峰的 1.5 倍，|rho| ≥ 0.6，rival < 0.95 × |rho|）。它不能保证消除混响、超出范围、纯音或节拍重复引起的全部误判，也不表示概率。不输出重采样音频，也不自动剪辑。
+
+## 可复现的实测
+
+在上述 JS 构建后运行 `python field.py`，需要已登录的 GitHub CLI 与网络。CI 使用相同入口。测试数据固定到公开提交，不会上传用户文件。
+
+- [Free Spoken Digit Dataset](https://github.com/Jakobovski/free-spoken-digit-dataset/tree/26eb9aaf76e81b692f806f9140c2d2777410d7a1) 的 6 位说话人，每人取数字 0、3、7 的第 0 段。原始录音不随库分发。离线已有这 18 个 WAV 时可用 `python field.py recordings`。
+- 18 段真人录音分别施加 +137 点延迟、−89 点反相增益与直流偏置、+41 点并叠加回声、+118 点并加噪。此次 72/72 组恢复了注入的整数延迟；18 组不同录音均未建议对齐。这是已知变换的回放实验，不能外推到现场双设备同步。
+- `python verify.py` 还覆盖 25 组傅里叶小数移位（本地最大误差 0.0078 点）、84 组周期歧义和 5 组连续线性重采样（−120 至 +120 ppm，最大误差 2.071 ppm 以内）。固定种子合成数据，不代表普适精度。
 
 ## 验证与来源
 
