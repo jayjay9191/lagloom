@@ -220,6 +220,11 @@ for baseline,w in [(-273,255),(0,512),(320,256)]:
             assert r is None
             continue
         assert r["inliers"]==len(good) and r["outlier_windows"]==[i for i in ys if i not in good],r
+        # A whole-track shift must satisfy every trusted window, including
+        # observations the trend discarded as edits. Check both closed ends.
+        shifts=[s for s in range(min(ys.values())-1,max(ys.values())+2)
+                if all(abs(s-y)<=1 for y in ys.values())]
+        assert r.get("shift_range")==([shifts[0],shifts[-1]] if shifts else None),(ds,r.get("shift_range"),shifts)
         assert r["first_center"]==xs[good[0]] and r["last_center"]==xs[good[-1]],r
         assert abs(r["offset"]-offset)<1e-9 and abs(r["ppm"]-slope*1000000)<1e-9,r
         # Each vertex is a line through two corners of the tolerance strips.
@@ -284,3 +289,18 @@ for tail in [["1280"],["0","0"],["2147483648","4"],["-1","4"],["0","262145"],["0
     job = subprocess.run(["node","cli.cjs","--align","512","0",*tail],input=json.dumps(drifts[0]),capture_output=True,text=True)
     assert job.returncode == 2 and not job.stdout,tail
 print("PASS 4608 resampled points vs NumPy, gaps, kernel edges and invalid CLI ranges")
+
+# A loud opening cut can dominate the PHAT peak yet contradict the rest.
+noise = np.random.default_rng(1213).integers(-320,321,(6,2048))
+noise[0] *= 8
+cases = []
+for steps in [[200]*6,[200]+[199]*5,[200]+[198]*5,[200]+[-80]*5,[200]*3+[-80]*3]:
+    b = np.concatenate([np.roll(row,d) for row,d in zip(noise,steps)])
+    cases.append(dict(a=noise.ravel().tolist(),b=b.tolist(),limit=4000))
+job = subprocess.run(["node","cli.cjs","--review"],input="".join(json.dumps(x)+"\n" for x in cases),
+                     capture_output=True,text=True)
+assert job.returncode == 1, job.stderr
+reviews = list(map(json.loads,job.stdout.splitlines()))
+assert [r["advice"] for r in reviews] == ["shift","shift","offset_conflict","offset_conflict","inconsistent"],reviews
+assert all(r["result"]["lag"]==200 and r["result"]["reliable"] for r in reviews)
+print("PASS whole-track vs local shifts, inclusive tolerance and equal-length edits")

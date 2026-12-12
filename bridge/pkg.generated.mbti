@@ -10,6 +10,8 @@ pub fn drift(String, Int32) -> String
 
 pub fn drift_at(String, Int32, Int32) -> String
 
+pub fn review(String) -> String
+
 pub fn run(String) -> String
 
 // Errors

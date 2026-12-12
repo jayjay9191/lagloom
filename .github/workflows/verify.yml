@@ -87,6 +87,16 @@ jobs:
           document.querySelectorAll('nav button')[12].click()
           if (!document.getElementById('result').textContent.includes('方向不确定')) throw Error('competing directions')
           if (document.querySelector('#spans button:enabled')) throw Error('ambiguous correction')
+          document.querySelectorAll('nav button')[13].click()
+          if (!document.getElementById('result').textContent.includes('偏移冲突') ||
+              !document.getElementById('align').disabled || document.querySelector('#spans button:enabled'))
+            throw Error('loud opening overrides later edit')
+          // Odd-length metadata chunk followed by fmt. The data body is omitted here.
+          const header = new Uint8Array(46)
+          header.set([82,73,70,70,38,0,0,0,87,65,86,69,74,85,78,75,1])
+          header.set([102,109,116,32,16],22)
+          header.set([64,31],34)
+          if (wavRate(header.buffer)!==8000 || wavRate(header.buffer.slice(0,45))) throw Error('padded WAV chunk')
           document.body.setAttribute('data-verified','yes')
           </script>
           HTML

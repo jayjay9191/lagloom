@@ -24,6 +24,9 @@ pub struct Trend {
   consensus_max_ppm : Double
   static_inliers : Int32
   static_offset : Double
+  // Integer shifts that agree with ALL trusted windows, including edits.
+  // None when the closed one-sample tolerance bands have no common point.
+  shift_range : (Int32, Int32)?
   direction : String
   offset : Double
   accepted : Int32
@@ -153,6 +156,23 @@ pub fn trend(
       }
     }
   }
+  // Unlike the best fixed explanation, a single edit to the entire
+  // track must also work before and after a local timing discontinuity.
+  let mut start = -limit - 1
+  let mut stop = limit + 1
+  for d in delays {
+    if d - 1 > start {
+      start = d - 1
+    }
+    if d + 1 < stop {
+      stop = d + 1
+    }
+  }
+  let shift_range = if start <= stop {
+    Some((baseline + start, baseline + stop))
+  } else {
+    None
+  }
   let (low, high, support, fixed) = consensus(indices, delays, inliers)
   let direction = if support >= inliers {
     "static_possible"
@@ -190,6 +210,7 @@ pub fn trend(
     ppm,
     consensus_min_ppm: low / window.to_double() * 1000000.0,
     consensus_max_ppm: high / window.to_double() * 1000000.0,
+    shift_range,
     static_inliers: support,
     static_offset: baseline.to_double() + fixed,
     direction,

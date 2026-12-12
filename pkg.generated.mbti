@@ -11,6 +11,8 @@ pub fn estimate(Array[Double], Array[Double], Int32) -> Estimate?
 
 pub fn estimate_clip(Array[Double], Array[Double], Int32) -> Estimate?
 
+pub fn review(Array[Double], Array[Double], Int32) -> Review?
+
 pub fn trend(Array[Double], Array[Double], Int32, Int32, baseline? : Int32) -> Trend?
 
 // Errors
@@ -50,6 +52,15 @@ pub struct Estimate {
 }
 
 #derive(@debug.Debug, @json.ToJson)
+pub struct Review {
+  result : Estimate
+  trend : Trend?
+  baseline : Int32
+  windows : Int32
+  advice : String
+}
+
+#derive(@debug.Debug, @json.ToJson)
 pub struct Trend {
   median_error : Double
   skipped_windows : Array[Int32]
@@ -68,6 +79,7 @@ pub struct Trend {
   consensus_max_ppm : Double
   static_inliers : Int32
   static_offset : Double
+  shift_range : (Int32, Int32)?
   direction : String
   offset : Double
   accepted : Int32

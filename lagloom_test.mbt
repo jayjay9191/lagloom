@@ -434,3 +434,79 @@ test "an exact interior translation near the edge uses a single tap" {
   // Next sample needs interpolation that would cross the span boundary.
   assert_true(fit.align(b, 68, 1) is None)
 }
+
+///|
+test "a loud opening edit cannot authorize a whole-track shift" {
+  let a = noise(6 * 2048, 101)
+  for i in 0..<2048 {
+    a[i] *= 8.0
+  }
+  for
+    (intro, rest, first, expected) in [
+      (200, 200, 1, "shift"),
+      (200, 199, 1, "shift"),
+      (200, 198, 1, "offset_conflict"),
+      (200, -80, 1, "offset_conflict"),
+      (-80, 200, 1, "offset_conflict"),
+      (200, -80, 3, "inconsistent"),
+    ] {
+    let b = Array::makei(a.length(), i => {
+      let k = i - (if i < first * 2048 { intro } else { rest })
+      if k < 0 || k >= a.length() {
+        0.0
+      } else {
+        a[k]
+      }
+    })
+    let r = @lagloom.review(a, b, 4000).unwrap()
+    assert_eq(r.result.lag, intro)
+    assert_true(r.result.reliable)
+    assert_eq(r.windows, 6)
+    assert_eq(r.advice, expected)
+  }
+}
+
+///|
+test "a fixed shift has to satisfy every closed window interval" {
+  let a = noise(9 * 512, 13)
+  for
+    (steps, possible) in [
+      ([1, 0, 0, 0, 0, -1, 0, 0, 0], Some((0, 0))),
+      ([1, 0, 0, 0, 0, 0, 0, 0, 0], Some((0, 1))),
+      ([5, 0, 0, 0, 0, 0, 0, 0, 0], None),
+    ] {
+    let b = Array::makei(a.length(), i => {
+      let k = i - steps[i / 512]
+      if k < 0 {
+        0.0
+      } else {
+        a[k]
+      }
+    })
+    let fit = @lagloom.trend(a, b, 512, 16).unwrap()
+    assert_eq(fit.ppm, 0.0)
+    assert_true(fit.shift_range == possible)
+  }
+}
+
+///|
+test "an edit outside the local search cannot disappear as a skipped window" {
+  let a = noise(6 * 2048, 701)
+  for i in 0..<(4 * 2048) {
+    a[i] *= 4.0
+  }
+  for d in [256, 257, -256, -257, 400] {
+    let b = Array::makei(a.length(), i => {
+      let k = i - (if i < 4 * 2048 { 100 } else { d })
+      if k < 0 || k >= a.length() {
+        0.0
+      } else {
+        a[k]
+      }
+    })
+    let r = @lagloom.review(a, b, 4000).unwrap()
+    assert_eq(r.result.lag, 100)
+    assert_true(r.result.reliable)
+    assert_false(r.advice == "shift")
+  }
+}

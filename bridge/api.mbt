@@ -32,6 +32,14 @@ pub fn clip(input : String) -> String {
 }
 
 ///|
+pub fn review(input : String) -> String {
+  guard decode(input) is Some(request) else { return "null" }
+  @lib.review(request.a, request.b, request.limit)
+  .map(v => @json.to_json(v).stringify())
+  .unwrap_or("null")
+}
+
+///|
 pub fn drift(input : String, window : Int32) -> String {
   drift_at(input, window, 0)
 }

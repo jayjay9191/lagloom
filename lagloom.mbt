@@ -406,3 +406,66 @@ pub fn estimate_clip(
     reliable,
   })
 }
+
+///|
+/// The spectral result is evidence, not permission to shift the whole track.
+/// Only advice == "shift" supports a single translation by result.lag.
+#derive(ToJson, Debug)
+pub struct Review {
+  result : Estimate
+  trend : Trend?
+  baseline : Int32
+  windows : Int32
+  advice : String
+}
+
+///|
+/// Cross-check the PHAT candidate with independent 2048-sample windows.
+/// A short clip lacks the five windows needed for a second measurement.
+pub fn review(a : Array[Double], b : Array[Double], limit : Int32) -> Review? {
+  guard estimate_clip(a, b, limit) is Some(result) else { return None }
+  let baseline = if result.lag.abs() > 256 { result.lag } else { 0 }
+  let start = if baseline < 0 { -baseline } else { 0 }
+  let windows = (overlap_end(a, b, baseline) - start) / 2048
+  let fit = trend(a, b, 2048, 256, baseline~)
+  let candidate = if result.reliable { "shift" } else { "weak" }
+  let advice = if result.outside_lag is Some(_) ||
+    (result.rival >= 0.6 && result.rival >= 0.95 * result.rho.abs()) {
+    "repeat"
+  } else if fit is Some(t) {
+    if t.direction == "ambiguous" {
+      "ambiguous"
+    } else if t.direction != "static_possible" {
+      "drift"
+    } else if t.ppm != 0.0 {
+      "static_possible"
+    } else if t.shift_range is Some((lo, hi)) &&
+      lo <= result.lag &&
+      result.lag <= hi {
+      // An edit just beyond the narrow radius must not pass as silence.
+      // Recheck only skipped windows before authorizing a global shift.
+      let mut decision = candidate
+      if result.reliable {
+        for i in t.skipped_windows {
+          let x = start + i * 2048
+          let y = x + baseline
+          if estimate(a[x:x + 2048].to_owned(), b[y:y + 2048].to_owned(), 1024)
+            is Some(wider) &&
+            wider.reliable &&
+            (baseline + wider.lag - result.lag).abs() > 1 {
+            decision = "window_conflict"
+            break
+          }
+        }
+      }
+      decision
+    } else {
+      "offset_conflict"
+    }
+  } else if windows >= 5 {
+    "inconsistent"
+  } else {
+    candidate
+  }
+  Some({ result, trend: fit, baseline, windows, advice, })
+}
