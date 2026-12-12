@@ -54,3 +54,22 @@ for i,a in enumerate(clips):
 rows=run(different)
 assert not any(r["reliable"] for r in rows)
 print("PASS unrelated speech pairs",len(rows))
+
+# Stress real speech under clipping, time-local loss and a second voice.
+for kind,lag in [("clip",-53),("dropout",71),("crosstalk",-29)]:
+    cases=[]
+    for i,a in enumerate(clips):
+        b=shift(a,lag)
+        if kind=="clip":
+            b=np.clip(b,-0.28,0.28)
+        elif kind=="dropout":
+            b[len(a)//3:len(a)//3+len(a)//10]=0
+        else:
+            other=np.resize(clips[(i+1)%len(clips)],len(a))
+            b += other*(0.3*np.std(b)/np.std(other))
+        cases.append((a,b))
+    rows=run(cases)
+    trusted=[r for r in rows if r["reliable"]]
+    print(kind,"exact",sum(r["lag"]==lag for r in rows),"trusted",len(trusted),"of",len(rows))
+    assert all(r["lag"]==lag and r["rho"]>0 for r in trusted)
+    assert len(trusted)>=12
