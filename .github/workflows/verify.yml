@@ -80,6 +80,8 @@ jobs:
           if (envelope('x') === envelope('y')) throw Error('unaligned clip')
           document.getElementById('align').click()
           if (envelope('x') !== envelope('y')) throw Error('aligned clip')
+          document.querySelectorAll('nav button')[10].click()
+          if (!document.getElementById('result').textContent.includes('无法排除零漂移')) throw Error('closed drift bounds')
           document.body.setAttribute('data-verified','yes')
           </script>
           HTML

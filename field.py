@@ -151,3 +151,47 @@ for repeated in (False, True):
         else:
             assert r["reliable"] and r["lag"]==d and r["overlap"]==n and r["rho"]<0,r
     print("PASS",len(rows),"unequal speech pairs", "repeated: review" if repeated else "unique: located")
+
+# A shared broadband transient can mask a one-sample delay. A single-channel
+# transient is the positive control. All delays are injected, not inferred.
+noise = np.random.default_rng(1111)
+for d in [1,2]:
+    shared, controls, expected = [], [], []
+    for clip in clips:
+        x = clip/np.std(clip)
+        y = shift(x,d)
+        for gain in [.03,.10,.20]:
+            v = noise.normal(size=len(x))*gain
+            shared.extend([(x+v,y+v),(y+v,x+v)])
+            controls.extend([(x+v,y),(y,x+v)])
+            expected.extend([d,-d])
+    matches = run(shared)
+    assert all(not r["reliable"] or r["lag"]==k for k,r in zip(expected,matches))
+    assert sum(r["reliable"] for r in matches)>=len(expected)//2
+    assert all(r["reliable"] and r["lag"]==k for k,r in zip(expected,run(controls)))
+    print("PASS shared and isolated interference",d,len(shared),len(controls))
+
+# A quieter second copy straddles the closed search boundary. A different
+# speaker at the same offset must not invalidate a unique match.
+trials, positions = [], []
+for i,clip in enumerate(clips):
+    x = clip/np.std(clip)
+    other = np.resize(clips[(i+1)%len(clips)],len(x))
+    other = other/np.std(other)
+    d = len(x)+128
+    for gain in [0.04,0.15,-0.15]:
+        for repeated,limit in [(True,d-1),(True,d),(False,d-1)]:
+            y = np.r_[x,np.zeros(128),gain*(x if repeated else other)]
+            for a,b,k in [(x,y,d),(y,x,-d)]:
+                trials.append(dict(a=a.tolist(),b=b.tolist(),limit=limit))
+                positions.append((k,repeated))
+out = subprocess.run(["node","cli.cjs","--clip"],text=True,capture_output=True,
+                     input="\n".join(map(json.dumps,trials)),check=True)
+results=list(map(json.loads,out.stdout.splitlines()))
+assert len(results)==len(trials)
+for c,(k,repeated),r in zip(trials,positions,results):
+    assert r["lag"]==0 and r["reliable"]!=repeated,r
+    if repeated:
+        field="rival_lag" if abs(k)==c["limit"] else "outside_lag"
+        assert r.get(field)==k,r
+print("PASS",len(results),"quiet copies vs unrelated speech, on and beyond the boundary")

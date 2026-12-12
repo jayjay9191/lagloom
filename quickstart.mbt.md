@@ -48,3 +48,24 @@ test "quickstart never bridge a dropout" {
   assert_true(fit.align(b, 512, 2048) is None)
 }
 ```
+
+## 斜率为正，仍可能是固定延迟
+
+五个窗口分别延后 0、1、1、2、2 点。以一采样点为容差，固定延后 1 点也完全符合记录。
+
+```mbt check
+///|
+test "quickstart zero is a feasible endpoint" {
+  let mut seed = 73
+  let a = Array::makei(5 * 512, _ => {
+    seed = seed * 48271 % 32749
+    seed.to_double() / 16374.0 - 1.0
+  })
+  let delays = [0, 1, 1, 2, 2]
+  let b = Array::makei(a.length(), i => a[i - delays[i / 512]])
+  let fit = @lagloom.trend(a, b, 512, 32).unwrap()
+  assert_true(fit.ppm > 0.0)
+  assert_eq(fit.min_ppm, 0.0)
+  assert_true(fit.max_ppm >= fit.ppm)
+}
+```

@@ -14,6 +14,9 @@ pub struct Trend {
   max_error : Double
   span : Int32
   ppm : Double
+  // Closed range of slopes satisfying all inlier delays within one sample.
+  min_ppm : Double
+  max_ppm : Double
   offset : Double
   accepted : Int32
   inliers : Int32
@@ -105,6 +108,7 @@ pub fn trend(
   let offset = baseline.to_double() + center / q - origin * slope
   let errors = []
   let good = []
+  let good_delays = []
   let mut max_error = 0.0
   for i in 0..<accepted {
     let residual = (levels[i] - center).abs()
@@ -113,6 +117,7 @@ pub fn trend(
     max_error = if error > max_error { error } else { max_error }
     if residual <= q {
       good.push(indices[i])
+      good_delays.push(delays[i])
     } else {
       outlier_windows.push(indices[i])
     }
@@ -120,6 +125,25 @@ pub fn trend(
   let inliers = good.length()
   if inliers * 2 <= windows || inliers * 3 < accepted * 2 {
     return None
+  }
+  // For a candidate slope, each inlier allows an intercept interval
+  // [delay - slope * index - 1, delay - slope * index + 1]. All intersect
+  // iff every pair overlaps. Work in samples/window until the final scale.
+  let mut lower = -window.to_double()
+  let mut upper = window.to_double()
+  for j in 1..<inliers {
+    for i in 0..<j {
+      let gap = (good[j] - good[i]).to_double()
+      let delta = good_delays[j] - good_delays[i]
+      let lo = (delta - 2).to_double() / gap
+      let hi = (delta + 2).to_double() / gap
+      if lo > lower {
+        lower = lo
+      }
+      if hi < upper {
+        upper = hi
+      }
+    }
   }
   let first = good[0]
   let last = good[inliers - 1]
@@ -142,6 +166,8 @@ pub fn trend(
     max_error,
     span: (indices[accepted - 1] - indices[0]) * window,
     ppm,
+    min_ppm: lower / window.to_double() * 1000000.0,
+    max_ppm: upper / window.to_double() * 1000000.0,
     offset,
     accepted,
     inliers,

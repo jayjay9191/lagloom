@@ -52,6 +52,8 @@ pub struct Trend {
   max_error : Double
   span : Int32
   ppm : Double
+  min_ppm : Double
+  max_ppm : Double
   offset : Double
   accepted : Int32
   inliers : Int32

@@ -259,7 +259,7 @@ pub fn estimate_clip(
       outside_index = -d
     }
   }
-  let outside_lag = if outside >= 0.12 && peak <= 1.5 * outside {
+  let mut outside_lag = if outside >= 0.12 && peak <= 1.5 * outside {
     Some(outside_index)
   } else {
     None
@@ -286,6 +286,8 @@ pub fn estimate_clip(
   // Their order does not affect moments. The packed FFT supplies dot products.
   let mut best = 0.0
   let mut second = lag
+  let mut remote = lag
+  let mut remote_score = 0.0
   for sign in [1, -1] {
     let (prefix, suffix) = if sign == 1 {
       (raw_x, raw_y)
@@ -320,7 +322,7 @@ pub fn estimate_clip(
         m
       }
       let i = sign * start
-      if i < lo || i > hi || (i - lag).abs() <= 2 {
+      if i < -left || i > right || (i - lag).abs() <= 2 {
         continue
       }
       // Sliding subtraction can leave a tiny negative residual on silence.
@@ -333,11 +335,23 @@ pub fn estimate_clip(
         continue
       }
       let score = (xi[(i + n) % n] * high - count * mx * my).abs() / denom
-      if score > best {
+      // A gain-scaled copy outside the search can have a tiny PHAT peak.
+      // Keep its evidence separate from the in-range winner and runner.
+      if i < lo || i > hi {
+        if score > remote_score {
+          remote = i
+          remote_score = score
+        }
+      } else if score > best {
         best = score
         second = i
       }
     }
+  }
+  if outside_lag is None &&
+    remote_score >= 0.9998 &&
+    correlation(raw_x, raw_y, remote).abs() >= 0.9999 {
+    outside_lag = Some(remote)
   }
   let mut rival = if second == lag {
     0.0
@@ -347,9 +361,18 @@ pub fn estimate_clip(
   // The separated-peak test excludes the main lobe. Adjacent offsets
   // can nevertheless be indistinguishable, notably on alternating tones.
   for i in (lag - 2)..<(lag + 3) {
-    if i != lag && i >= lo && i <= hi {
+    if i != lag && i >= -left && i <= right {
       let near = correlation(raw_x, raw_y, i).abs()
-      if near >= 0.9999 && near > rival {
+      // A shared transient can pull PHAT to zero even though an adjacent
+      // lag fits the signal better. Keep the peak but withhold trust.
+      if near < 0.9999 && !(near >= 0.6 && near > rho.abs() + 1.0e-9) {
+        continue
+      }
+      if i < lo || i > hi {
+        if outside_lag is None {
+          outside_lag = Some(i)
+        }
+      } else if near > rival {
         second = i
         rival = near
       }

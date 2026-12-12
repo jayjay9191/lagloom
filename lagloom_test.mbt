@@ -174,7 +174,9 @@ test "quiet echoes can be just as correlated as the loud first clip" {
     assert_eq(r.lag, 0)
     assert_true(!r.reliable && r.rival > 0.99999)
     assert_true(r.rival_lag is Some(d) && d.abs() == 512)
-    assert_true(@lagloom.estimate(a, b, 511).unwrap().reliable)
+    let narrow = @lagloom.estimate(a, b, 511).unwrap()
+    assert_true(!narrow.reliable)
+    assert_true(narrow.outside_lag is Some(d) && d.abs() == 512)
   }
 }
 
@@ -308,4 +310,27 @@ test "resample a synchronous channel, reject missing taps and preserve DC" {
   assert_true(fit.align(b, 256, 0) is None)
   assert_true(fit.align(b, 2147483647, 32) is None)
   assert_true(fit.align([], 512, 128) is None)
+}
+
+///|
+test "a one-sample tolerance includes both endpoints and an uncertain sign" {
+  let a = noise(5 * 512, 7)
+  for sign in [1, -1] {
+    for delta in [2, 3] {
+      let b = Array::makei(a.length(), i => {
+        let lag = sign * ((i / 512 * delta + 2) / 4)
+        let k = i - lag
+        if k >= 0 && k < a.length() {
+          a[k]
+        } else {
+          0.0
+        }
+      })
+      let fit = @lagloom.trend(a, b, 512, 16).unwrap()
+      assert_eq(fit.inliers, 5)
+      assert_true(fit.min_ppm <= fit.ppm && fit.ppm <= fit.max_ppm)
+      let bound = if sign > 0 { fit.min_ppm } else { -fit.max_ppm }
+      assert_eq(bound, (delta - 2).to_double() * 1000000.0 / 2048.0)
+    }
+  }
 }
