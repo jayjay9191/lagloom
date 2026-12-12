@@ -1,6 +1,6 @@
 # 两个剪辑点能否对齐
 
-执行 `moon test -f 'quickstart*'`。这两个例子只依赖 MoonBit 的公共接口，不需要下载音频。
+执行 `moon test -f 'quickstart*'`。这四个例子只依赖 MoonBit 的公共接口，不需要下载音频。
 
 ## B 轨比短片段晚 4,800 个采样点
 
@@ -67,5 +67,28 @@ test "quickstart zero is a feasible endpoint" {
   assert_true(fit.ppm > 0.0)
   assert_eq(fit.min_ppm, 0.0)
   assert_true(fit.max_ppm >= fit.ppm)
+}
+```
+
+## 固定延迟能解释更多窗口
+
+下例原拟合使用 4 个窗口，漂移下界为正。允许从全部 6 窗重新选择后，固定滞后 1 点能解释其中 5 窗。此时不应据斜率断言设备时钟有偏差。
+
+```mbt check
+///|
+test "quickstart challenge the initial inlier choice" {
+  let mut seed = 73
+  let a = Array::makei(6 * 512, _ => {
+    seed = seed * 48271 % 32749
+    seed.to_double() / 16374.0 - 1.0
+  })
+  let delays = [0, 1, 0, 2, 0, 3]
+  let b = Array::makei(a.length(), i => a[i - delays[i / 512]])
+  let fit = @lagloom.trend(a, b, 512, 32).unwrap()
+  assert_true(fit.min_ppm > 0.0)
+  assert_eq(fit.inliers, 4)
+  assert_eq(fit.static_inliers, 5)
+  assert_eq(fit.static_offset, 1.0)
+  assert_eq(fit.direction, "static_possible")
 }
 ```

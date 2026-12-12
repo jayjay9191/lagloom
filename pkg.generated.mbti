@@ -27,6 +27,15 @@ pub struct AlignmentSpan {
 }
 
 #derive(@debug.Debug, @json.ToJson)
+pub struct ClockMap {
+  origin_a : Double
+  origin_b : Double
+  bias : Double
+  numerator : Double
+  denominator : Double
+}
+
+#derive(@debug.Debug, @json.ToJson)
 pub struct Estimate {
   lag : Int32
   fractional : Double
@@ -46,6 +55,7 @@ pub struct Trend {
   skipped_windows : Array[Int32]
   outlier_windows : Array[Int32]
   spans : Array[AlignmentSpan]
+  clock : ClockMap
   first_center : Double
   last_center : Double
   inlier_span : Int32
@@ -54,6 +64,11 @@ pub struct Trend {
   ppm : Double
   min_ppm : Double
   max_ppm : Double
+  consensus_min_ppm : Double
+  consensus_max_ppm : Double
+  static_inliers : Int32
+  static_offset : Double
+  direction : String
   offset : Double
   accepted : Int32
   inliers : Int32

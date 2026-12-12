@@ -348,9 +348,15 @@ pub fn estimate_clip(
       }
     }
   }
+  // A competing copy one sample outside the search must not become
+  // harmless merely because it is noisy. Apply the same relative margin
+  // used inside the search, then confirm on the actual overlapping samples.
+  let margin = 0.95 * rho.abs()
+  let outside_min = if rho.abs() >= 0.6 { margin } else { 0.6 }
   if outside_lag is None &&
-    remote_score >= 0.9998 &&
-    correlation(raw_x, raw_y, remote).abs() >= 0.9999 {
+    remote != lag &&
+    remote_score + 0.0001 >= outside_min &&
+    correlation(raw_x, raw_y, remote).abs() >= outside_min {
     outside_lag = Some(remote)
   }
   let mut rival = if second == lag {
@@ -379,7 +385,7 @@ pub fn estimate_clip(
     }
   }
   let reliable = outside_lag is None &&
-    rival < 0.95 * rho.abs() &&
+    rival < margin &&
     peak >= 0.12 &&
     peak > 1.5 * runner &&
     rho.abs() >= 0.6

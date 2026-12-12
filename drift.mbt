@@ -8,6 +8,7 @@ pub struct Trend {
   skipped_windows : Array[Int32]
   outlier_windows : Array[Int32]
   spans : Array[AlignmentSpan]
+  clock : ClockMap
   first_center : Double
   last_center : Double
   inlier_span : Int32
@@ -17,6 +18,13 @@ pub struct Trend {
   // Closed range of slopes satisfying all inlier delays within one sample.
   min_ppm : Double
   max_ppm : Double
+  // Extremes over any subset with at least 'inliers' votes. The set can
+  // have gaps. static_inliers tests zero directly, not via the extremes.
+  consensus_min_ppm : Double
+  consensus_max_ppm : Double
+  static_inliers : Int32
+  static_offset : Double
+  direction : String
   offset : Double
   accepted : Int32
   inliers : Int32
@@ -145,18 +153,32 @@ pub fn trend(
       }
     }
   }
+  let (low, high, support, fixed) = consensus(indices, delays, inliers)
+  let direction = if support >= inliers {
+    "static_possible"
+  } else if low > 0.0 {
+    "positive"
+  } else if high < 0.0 {
+    "negative"
+  } else {
+    "ambiguous"
+  }
   let first = good[0]
   let last = good[inliers - 1]
   let ppm = slope * 1000000.0
+  // Preserve the exact affine fit instead of projecting through ppm.
+  // Relative to the two first centers, the delay at x is
+  // (center * window + p * x) / (q * window).
+  let clock : ClockMap = {
+    origin_a: origin,
+    origin_b: origin + baseline.to_double(),
+    bias: center * window.to_double(),
+    numerator: p,
+    denominator: q * window.to_double(),
+  }
   Some({
-    spans: aligned_spans(
-      good,
-      origin,
-      window,
-      offset,
-      1.0 + ppm / 1000000.0,
-      b.length(),
-    ),
+    clock,
+    spans: aligned_spans(good, clock, window, b.length()),
     skipped_windows,
     outlier_windows,
     median_error: median(errors),
@@ -166,6 +188,11 @@ pub fn trend(
     max_error,
     span: (indices[accepted - 1] - indices[0]) * window,
     ppm,
+    consensus_min_ppm: low / window.to_double() * 1000000.0,
+    consensus_max_ppm: high / window.to_double() * 1000000.0,
+    static_inliers: support,
+    static_offset: baseline.to_double() + fixed,
+    direction,
     min_ppm: lower / window.to_double() * 1000000.0,
     max_ppm: upper / window.to_double() * 1000000.0,
     offset,
@@ -173,4 +200,79 @@ pub fn trend(
     inliers,
     windows,
   })
+}
+
+///|
+/// Slide any fitting line upward until it touches one upper boundary.
+/// With that anchor fixed, each other strip votes for a closed interval
+/// of slopes. Sweep its endpoints, adding starts before removing ends.
+/// Products are at most (262144 + 2) * 127, so comparisons are exact.
+fn consensus(
+  xs : Array[Int32],
+  ys : Array[Int32],
+  required : Int32,
+) -> (Double, Double, Int32, Double) {
+  let mut low = 262146.0
+  let mut high = -262146.0
+  let mut best = 0
+  let mut fixed = 0.0
+  for i, y in ys {
+    let events = []
+    let mut count = 1
+    let mut top = y
+    for j, other in ys {
+      if i == j {
+        continue
+      }
+      // At zero slope the anchored line covers precisely [y, y + 2].
+      let delta = other - y
+      if delta >= 0 && delta <= 2 {
+        count += 1
+        if other > top {
+          top = other
+        }
+      }
+      let dx = xs[j] - xs[i]
+      let (lo, hi, den) = if dx > 0 {
+        (delta - 2, delta, dx)
+      } else {
+        (-delta, 2 - delta, -dx)
+      }
+      events.push((lo, den, 1))
+      events.push((hi, den, -1))
+    }
+    if count > best {
+      best = count
+      fixed = (y + top).to_double() / 2.0
+    }
+    events.sort_by((a, b) => {
+      let order = (a.0 * b.1).compare(b.0 * a.1)
+      if order == 0 {
+        b.2.compare(a.2)
+      } else {
+        order
+      }
+    })
+    let mut votes = 1
+    for event in events {
+      if event.2 == 1 {
+        votes += 1
+        if votes == required {
+          let slope = event.0.to_double() / event.1.to_double()
+          if slope < low {
+            low = slope
+          }
+        }
+      } else {
+        if votes == required {
+          let slope = event.0.to_double() / event.1.to_double()
+          if slope > high {
+            high = slope
+          }
+        }
+        votes -= 1
+      }
+    }
+  }
+  (low, high, best, fixed)
 }

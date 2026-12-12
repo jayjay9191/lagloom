@@ -36,7 +36,7 @@ jobs:
           dest="$(mktemp -d)"
           unzip -q _build/publish/*.zip -d "$dest"
           cd "$dest"
-          moon run cmd/main
+          moon run cmd/main | python -c 'import sys,json; r=json.load(sys.stdin); assert r["lag"]==19 and abs(r["rho"]+1)<1e-9 and r["reliable"] is True'
           moon test --target wasm,wasm-gc,js,native --release
           moon build --target js --release
           node demo/build.cjs
@@ -82,6 +82,11 @@ jobs:
           if (envelope('x') !== envelope('y')) throw Error('aligned clip')
           document.querySelectorAll('nav button')[10].click()
           if (!document.getElementById('result').textContent.includes('无法排除零漂移')) throw Error('closed drift bounds')
+          document.querySelectorAll('nav button')[11].click()
+          if (!document.getElementById('message').textContent.includes('解释 5 窗')) throw Error('stronger static fit')
+          document.querySelectorAll('nav button')[12].click()
+          if (!document.getElementById('result').textContent.includes('方向不确定')) throw Error('competing directions')
+          if (document.querySelector('#spans button:enabled')) throw Error('ambiguous correction')
           document.body.setAttribute('data-verified','yes')
           </script>
           HTML

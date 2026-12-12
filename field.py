@@ -1,5 +1,5 @@
 """Replay recorded FSDD speech. Pass a local recordings directory or use gh api."""
-import io, json, subprocess, sys, wave
+import hashlib, io, json, subprocess, sys, wave
 from pathlib import Path
 import numpy as np
 
@@ -7,10 +7,13 @@ revision = "26eb9aaf76e81b692f806f9140c2d2777410d7a1"
 base = "repos/Jakobovski/free-spoken-digit-dataset/contents/recordings/"
 rng = np.random.default_rng(20261213)
 
+fingerprint = hashlib.sha256()
+
 def read(name):
     buf = ((Path(sys.argv[1])/name).read_bytes() if len(sys.argv)>1 else
            subprocess.check_output(["gh","api",base+name+"?ref="+revision,
                                     "-H","Accept: application/vnd.github.raw"]))
+    fingerprint.update(buf)
     with wave.open(io.BytesIO(buf)) as w:
         assert (w.getnchannels(), w.getframerate(), w.getsampwidth())==(1,8000,2)
         x = np.frombuffer(w.readframes(w.getnframes()),dtype="<i2").astype(float)
@@ -24,6 +27,8 @@ def shift(x,k):
 
 voices = ["george","jackson","lucas","nicolas","theo","yweweler"]
 clips = [read(f"{d}_{v}_0.wav") for d in [0,3,7] for v in voices]
+assert fingerprint.hexdigest()=="31ede96cc6e0c26ea8b69c586a35f8893c05b70b6e6a4817cfc09c25d3b5ad3a", "recording snapshot mismatch"
+
 def run(cases,limit=256):
     text = "".join(json.dumps(dict(a=a.tolist(),b=b.tolist(),limit=limit))+"\n" for a,b in cases)
     output = subprocess.run(["node","cli.cjs"],input=text,capture_output=True,text=True,check=True)
@@ -174,14 +179,17 @@ for d in [1,2]:
 # A quieter second copy straddles the closed search boundary. A different
 # speaker at the same offset must not invalidate a unique match.
 trials, positions = [], []
+background = np.random.default_rng(1391)
 for i,clip in enumerate(clips):
     x = clip/np.std(clip)
     other = np.resize(clips[(i+1)%len(clips)],len(x))
     other = other/np.std(other)
     d = len(x)+128
+    noisy = x + 0.09*background.normal(size=len(x))
     for gain in [0.04,0.15,-0.15]:
-        for repeated,limit in [(True,d-1),(True,d),(False,d-1)]:
-            y = np.r_[x,np.zeros(128),gain*(x if repeated else other)]
+        for playback,limit in [(x,d-1),(x,d),(other,d-1),(noisy,d-1),(noisy,d)]:
+            repeated = playback is not other
+            y = np.r_[x,np.zeros(128),gain*playback]
             for a,b,k in [(x,y,d),(y,x,-d)]:
                 trials.append(dict(a=a.tolist(),b=b.tolist(),limit=limit))
                 positions.append((k,repeated))
@@ -194,4 +202,5 @@ for c,(k,repeated),r in zip(trials,positions,results):
     if repeated:
         field="rival_lag" if abs(k)==c["limit"] else "outside_lag"
         assert r.get(field)==k,r
-print("PASS",len(results),"quiet copies vs unrelated speech, on and beyond the boundary")
+assert len(results)==540
+print("PASS",len(results),"quiet and noisy copies vs unrelated speech, on and beyond the boundary")

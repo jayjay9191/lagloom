@@ -1,4 +1,33 @@
 ///|
+/// The two origins are the centers of the first search windows.
+/// For x relative to origin_a, the extra delay is
+/// (bias + numerator * x) / denominator. Use Trend for range checks.
+#derive(ToJson, Debug)
+pub struct ClockMap {
+  origin_a : Double
+  origin_b : Double
+  bias : Double
+  numerator : Double
+  denominator : Double
+}
+
+///|
+/// Keep the bulk translation separate from the fractional delay. A
+/// rounded rate times a large absolute sample can lose an exact integer.
+fn ClockMap::forward(self : ClockMap, sample : Double) -> Double {
+  let x = sample - self.origin_a
+  self.origin_b + x + (self.bias + self.numerator * x) / self.denominator
+}
+
+///|
+fn ClockMap::inverse(self : ClockMap, sample : Double) -> Double {
+  let y = sample - self.origin_b
+  self.origin_a +
+  y -
+  (self.bias + self.numerator * y) / (self.denominator + self.numerator)
+}
+
+///|
 /// Closed intervals of fitted sample positions. Only adjacent inliers are
 /// connected. No interpolation across a dropout or a rejected local lag.
 #derive(ToJson, Debug)
@@ -16,12 +45,13 @@ pub struct AlignmentSpan {
 ///|
 fn aligned_spans(
   indices : Array[Int32],
-  origin : Double,
+  clock : ClockMap,
   window : Int32,
-  offset : Double,
-  scale : Double,
   b_length : Int32,
 ) -> Array[AlignmentSpan] {
+  let origin = clock.origin_a
+  let offset = clock.bias / clock.denominator
+  let scale = 1.0 + clock.numerator / clock.denominator
   let spans = []
   if scale <= 0.0 {
     return spans
@@ -45,8 +75,8 @@ fn aligned_spans(
     }
     let a_start = origin + (indices[start] * window).to_double()
     let a_end = origin + (indices[j - 1] * window).to_double()
-    let b_start = a_start * scale + offset
-    let b_end = a_end * scale + offset
+    let b_start = clock.forward(a_start)
+    let b_end = clock.forward(a_end)
     if b_start >= 0.0 && b_end <= (b_length - 1).to_double() {
       let first = a_start.ceil() + padding
       let last = a_end.floor() - padding
@@ -68,7 +98,7 @@ fn aligned_spans(
 pub fn Trend::to_b(self : Trend, sample : Double) -> Double? {
   for span in self.spans {
     if sample >= span.a_start && sample <= span.a_end {
-      return Some(sample * (1.0 + self.ppm / 1000000.0) + self.offset)
+      return Some(self.clock.forward(sample))
     }
   }
   None
@@ -84,7 +114,7 @@ pub fn Trend::to_a(self : Trend, sample : Double) -> Double? {
       return Some(span.a_end)
     }
     if sample > span.b_start && sample < span.b_end {
-      return Some((sample - self.offset) / (1.0 + self.ppm / 1000000.0))
+      return Some(self.clock.inverse(sample))
     }
   }
   None

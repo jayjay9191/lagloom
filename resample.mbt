@@ -60,7 +60,7 @@ pub fn Trend::align(
   }
   let first = start.to_double()
   let last = first + (count - 1).to_double()
-  let scale = 1.0 + self.ppm / 1000000.0
+  let scale = 1.0 + self.clock.numerator / self.clock.denominator
   let cutoff = if scale > 1.0 { 1.0 / scale } else { 1.0 }
   for span in self.spans {
     if first < span.a_start || last > span.a_end {
@@ -68,7 +68,7 @@ pub fn Trend::align(
     }
     let output = Array::make(count, 0.0)
     for i in 0..<count {
-      let position = (first + i.to_double()) * scale + self.offset
+      let position = self.clock.forward(first + i.to_double())
       guard span.interpolate(b, position, cutoff) is Some(value) else {
         return None
       }

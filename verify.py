@@ -202,7 +202,7 @@ assert silent
 print("PASS",silent,"zero-variance overlaps among",len(cases),"endpoint pairs")
 
 # Exact Theil-Sen reference in original sample coordinates.
-patterns = [[0,1,1,2,2],[0,-1,-1,-2,-2],[0,1,2,2,3],[1,3,2,0,0],[0,8,0,8,0,8],[3,None,4,3,3,2,2,2],[1,0,-1,None,-3,-4,-5,2]]
+patterns = [[0,1,0,2,0,3],[0,0,4,5,2,3],[3,2,5,4,0,0],[0,1,1,2,2],[0,-1,-1,-2,-2],[0,1,2,2,3],[1,3,2,0,0],[0,8,0,8,0,8],[3,None,4,3,3,2,2,2],[1,0,-1,None,-3,-4,-5,2]]
 for baseline,w in [(-273,255),(0,512),(320,256)]:
     cases = []
     for ds in patterns:
@@ -224,19 +224,30 @@ for baseline,w in [(-273,255),(0,512),(320,256)]:
         assert abs(r["offset"]-offset)<1e-9 and abs(r["ppm"]-slope*1000000)<1e-9,r
         # Each vertex is a line through two corners of the tolerance strips.
         # Keep it only when every other inlier strip contains the same line.
-        slopes=[]
-        for i in good:
-            for j in good:
+        slopes, alternatives = [], []
+        for i in ys:
+            for j in ys:
                 if j<=i: continue
                 for di in [-1,1]:
                     for dj in [-1,1]:
                         s=(ys[j]+dj-ys[i]-di)/(xs[j]-xs[i])
                         c=ys[i]+di-s*xs[i]
+                        if sum(abs(ys[k]-c-s*xs[k])<=1 for k in ys)>=len(good):
+                            alternatives.append(s*1000000)
                         if all(abs(ys[k]-c-s*xs[k])<=1 for k in good):
                             slopes.append(s*1000000)
         np.testing.assert_allclose([r["min_ppm"],r["max_ppm"]],
                                    [float(min(slopes)),float(max(slopes))],atol=1e-9,rtol=0)
         assert (r["min_ppm"]<=0<=r["max_ppm"]) == (max(ys[i] for i in good)-min(ys[i] for i in good)<=2)
+        np.testing.assert_allclose([r["consensus_min_ppm"],r["consensus_max_ppm"]],
+                                   [float(min(alternatives)),float(max(alternatives))],atol=1e-9,rtol=0)
+        def votes(c):
+            return sum(abs(v-c)<=1 for v in ys.values())
+        support=max(votes(y+1) for y in ys.values())
+        assert support==r["static_inliers"]==votes(r["static_offset"])
+        verdict=("static_possible" if support>=len(good) else "positive" if min(alternatives)>0
+                 else "negative" if max(alternatives)<0 else "ambiguous")
+        assert r["direction"]==verdict
         # Find maximal runs without using the production interval scan.
         starts = [i for i in good if i-1 not in good and i+1 in good]
         ends = [i for i in good if i+1 not in good and i-1 in good]
@@ -245,7 +256,7 @@ for baseline,w in [(-273,255),(0,512),(320,256)]:
             assert (span["a_start"],span["a_end"])==(xs[i],xs[j])
             assert abs(span["b_start"]-(xs[i]*(1+slope)+offset))<1e-9
             assert abs(span["b_end"]-(xs[j]*(1+slope)+offset))<1e-9
-print("PASS 21 drift cases vs exact feasible slopes, residuals and continuous spans")
+print("PASS",3*len(patterns),"drift cases vs exact line intersections, fixed offsets and spans")
 
 # Independently calculate a normalized windowed-sinc matrix for both signs.
 # Consecutive blocks give exact integer lags at the centers.

@@ -334,3 +334,103 @@ test "a one-sample tolerance includes both endpoints and an uncertain sign" {
     }
   }
 }
+
+///|
+test "competing lines can include zero or straddle it without allowing zero" {
+  let a = noise(6 * 512, 17)
+  for
+    (steps, fixed, verdict) in [
+      ([0, 1, 0, 2, 0, 3], 5, "static_possible"),
+      ([0, 0, 4, 5, 2, 3], 3, "ambiguous"),
+      ([0, 1, 2, 3, 4, 5], 3, "positive"),
+      ([5, 4, 3, 2, 1, 0], 3, "negative"),
+    ] {
+    let b = Array::makei(a.length(), i => {
+      let k = i - steps[i / 512]
+      if k < 0 {
+        0.0
+      } else {
+        a[k]
+      }
+    })
+    let fit = @lagloom.trend(a, b, 512, 32).unwrap()
+    assert_eq(fit.direction, verdict)
+    assert_eq(fit.static_inliers, fixed)
+    if verdict == "ambiguous" {
+      assert_eq(fit.inliers, 4)
+      assert_true(fit.min_ppm > 0.0)
+      assert_eq(fit.consensus_min_ppm, -1000000.0 / 512.0)
+      assert_eq(fit.consensus_max_ppm, 2000000.0 / 512.0)
+    }
+  }
+}
+
+///|
+test "a noisy second playback just beyond the limit still competes" {
+  let a = noise(1024, 9)
+  let hiss = noise(1024, 77)
+  let b = a +
+    Array::make(48, 0.0) +
+    Array::makei(1024, i => -0.08 * (a[i] + 0.1 * hiss[i]))
+  for (x, y, d) in [(a, b, 1072), (b, a, -1072)] {
+    let narrow = @lagloom.estimate_clip(x, y, 1071).unwrap()
+    let wide = @lagloom.estimate_clip(x, y, 1072).unwrap()
+    assert_eq(narrow.outside_lag, Some(d))
+    assert_eq(wide.rival_lag, Some(d))
+    assert_true(!narrow.reliable && !wide.reliable)
+  }
+}
+
+///|
+test "a periodic offset is not a unique alignment" {
+  let a = Array::makei(256, i => ((i * i * 17 + i * 7) % 101).to_double())
+  let b = Array::makei(256, i => if i < 19 { 0.0 } else { -a[i - 19] * 0.4 })
+  let r = @lagloom.estimate(a, b, 60).unwrap()
+  assert_eq(r.lag, 19)
+  assert_true(!r.reliable)
+}
+
+///|
+test "closed fit endpoints at sample zero and the last sample survive" {
+  let a = noise(5 * 95, 81)
+  for shifts in [[39, 41, 43, 45, 47], [-47, -43, -39, -35, -31]] {
+    let b = Array::makei(a.length(), i => {
+      let k = i % 95 - shifts[i / 95]
+      if k >= 0 && k < 95 {
+        a[i / 95 * 95 + k]
+      } else {
+        0.0
+      }
+    })
+    let fit = @lagloom.trend(a, b, 95, 47).unwrap()
+    assert_eq(fit.spans.length(), 1)
+    let span = fit.spans[0]
+    assert_eq(span.b_start, (47 + shifts[0]).to_double())
+    assert_eq(span.b_end, (427 + shifts[4]).to_double())
+    for (x, y) in [(span.a_start, span.b_start), (span.a_end, span.b_end)] {
+      assert_eq(fit.to_b(x), Some(y))
+      assert_eq(fit.to_a(y), Some(x))
+    }
+    assert_true(fit.align(b, 95, 8) is Some(_))
+  }
+}
+
+///|
+test "an exact interior translation near the edge uses a single tap" {
+  let a = noise(5 * 127, 51)
+  let steps = [0, -5, -10, -16, -21]
+  let b = Array::makei(a.length(), i => {
+    let j = i % 127 - steps[i / 127]
+    if j < 127 {
+      a[i / 127 * 127 + j]
+    } else {
+      0.0
+    }
+  })
+  let fit = @lagloom.trend(a, b, 127, 63).unwrap()
+  assert_eq(fit.to_b(67.0), Some(67.0))
+  assert_eq(fit.to_a(67.0), Some(67.0))
+  assert_eq(fit.align(b, 67, 1), Some([b[67]]))
+  // Next sample needs interpolation that would cross the span boundary.
+  assert_true(fit.align(b, 68, 1) is None)
+}
