@@ -1,0 +1,70 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LagLoom · 双轨同步工作台</title>
+<style>[hidden]{display:none!important}:root{--bg:#0c171e;--panel:#13242e;--ink:#eef6fb;--muted:#a1b8c6;--accent:#7ae8c6;--line:#304652;--warn:#ffb480}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Segoe UI","Microsoft YaHei",sans-serif}main{width:min(1020px,92%);margin:auto;padding:28px 0}header,.line,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{border-bottom:1px solid var(--line);padding-bottom:19px}header b{font-size:21px;letter-spacing:-.5px}header b:before{content:"";display:inline-block;width:16px;height:16px;background:var(--accent);border-radius:10px 0 10px 0;vertical-align:baseline;margin-right:9px}small,footer,p{color:var(--muted)}small,footer{font-size:13px}h1{font-size:clamp(28px,4vw,46px);line-height:1.2;letter-spacing:-1.5px;margin:30px 0 9px}p{margin:0 0 22px}nav{justify-content:flex-start;gap:8px;margin-bottom:16px}button,input,textarea,label{font:inherit;color:inherit}button,.file{font-size:14px;font-weight:600;border-radius:8px;padding:8px 15px;background:transparent;border:1px solid var(--line);cursor:pointer}button:hover,.file:hover,button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}button.solid{background:var(--accent);border-color:var(--accent);color:var(--bg)}button:disabled{opacity:.5;cursor:default}section{padding:22px;background:var(--panel);border:1px solid var(--line);border-radius:16px;margin-bottom:16px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.metric{font-size:clamp(24px,3.3vw,38px);line-height:1.3;font-weight:700;color:var(--accent);overflow-wrap:anywhere}footer{margin:22px 0 0}#error{color:var(--warn)}:focus-visible{outline:3px solid var(--accent);outline-offset:3px}@media(max-width:640px){.grid{grid-template-columns:1fr;gap:0}main{padding:16px 0}section{padding:14px}header small{font-size:11px}button,.file{padding:8px 10px}}
+svg{width:100%;display:block;margin:12px 0;background:repeating-linear-gradient(90deg,#293a43 0 1px,transparent 1px 10%)}input{accent-color:var(--accent)}input[type=range]{vertical-align:middle;width:clamp(100px,21vw,250px)}#m{color:var(--warn)}#metrics{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}#metrics strong{display:block;font-size:21px}#file{width:1px;height:1px;position:absolute;opacity:0}.file:focus-within{outline:2px solid var(--accent)}.tag{font-size:14px;font-weight:600}#message{margin:8px 0 0}#title{color:var(--accent)}#source{overflow-wrap:anywhere}#delay{display:inline-block;width:75px;text-align:right}
+</style><main><header><b>LagLoom</b><small>MOONBIT　/　AUDIO LAB　　01</small></header>
+<h1>两条音轨，相差多少毫秒？</h1><p>用波形测量时间差、辨别反相，遇到重复节奏时提示复核。音频只在本机处理。</p>
+<nav><button>双轨录制</button><button>反相录音</button><button>循环纯音</button><button>无关录音</button><label class="file">导入两段 WAV ↑<input type="file" id="file" multiple accept=".wav,audio/wav"></label></nav>
+<section><div class="line"><span id="source" class="tag">合成信号</span><label id="slider">注入延迟 <input type="range" id="shift" min="-1800" max="1800" step="12" value="864"><output id="delay"></output></label></div>
+<svg viewBox="0 0 960 180" aria-label="两条音轨的振幅包络" role="img"><path d="M0 44H960M0 136H960" stroke="#476073"/><path id="x" stroke-width="1.6" stroke="#7ae8c6"/><path id="y" stroke-width="1.6" stroke="#ffb480"/></svg>
+<div class="line"><small><span id="title">● A 参考轨</span>　　 <span id="m">● B 对照轨</span></small><label class="tag"><input id="align" type="checkbox"> 预览时间对齐</label></div></section>
+<section aria-live="polite"><div class="line"><div class="metric" id="result"></div><button id="save">导出检测报告 ↓</button></div>
+<p id="message"></p><div id="metrics" class="line"></div></section>
+<div id="error" role="alert"></div><footer>48 kHz · 导入后取首声道前 2 秒，搜索 ±0.5 秒以内。<span>GCC-PHAT　/　0.1.0</span></footer></main>
+<script>const $ = id => document.getElementById(id);
+const api = (()=>{const exports={}; /* CORE */
+return exports})();
+function mark(i){document.querySelectorAll('nav button').forEach((b,j)=>b.setAttribute('aria-pressed',j===i))}
+function download(data, name){const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)}
+let a,b,mode=0,r,limit,version=0
+function draw(arr,id,center,shift){
+  let path=''
+  for(let k=0;k<480;k++){
+    let peak=0
+    for(let i=Math.floor(k*arr.length/480);i<Math.floor((k+1)*arr.length/480);i++)peak=Math.max(peak,Math.abs(arr[i+shift]||0))
+    const h=Math.min(42,peak*45)
+    path+='M'+(k*2)+' '+(center-h)+'v'+(2*h)
+  }
+  $(id).setAttribute('d',path)
+}
+function plot(){draw(a,'x',44,0);draw(b,'y',136,$('align').checked&&r?r.lag:0)}
+function analyze(){
+  r=JSON.parse(api.run(JSON.stringify({a,b,limit})))
+  $('align').checked=false;$('align').disabled=!r?.reliable;$('save').disabled=!r
+  $('metrics').replaceChildren()
+  $('result').textContent=!r?'信号不足':!r.reliable?'需要人工复核':r.lag===0?'两轨已同步':'B 轨'+(r.lag>0?'滞后 ':'提前 ')+(Math.abs(r.lag)/48).toFixed(3)+' ms'
+  $('message').textContent=!r?'请选择非静音片段。':!r.reliable?'峰值不够突出、匹配过弱或存在其他相似位置。暂不建议移动音轨。':(r.rho<0?'检测到反相。':'极性一致。')+(r.lag?'可将 B 轨向'+(r.lag>0?'左':'右')+'移动 '+Math.abs(r.lag)+' 个采样点。':'')
+  if(r)for(const [label,v] of [['候选偏移',r.lag+' 点'],['相关系数',r.rho.toFixed(3)],['相位主峰',r.peak.toFixed(3)],['次峰',r.runner.toFixed(3)],['其他位置相关度',r.rival.toFixed(3)]]){
+    const el=document.createElement('div'),val=document.createElement('strong'),key=document.createElement('small')
+    key.textContent=label;val.textContent=v;el.append(key,val);$('metrics').append(el)
+  }
+  $('save').onclick=()=>download(JSON.stringify({sample_rate:48000,samples:a.length,limit,result:r},null,2),'lagloom.json')
+  plot()
+}
+function synth(i){
+  version++;mark(i);mode=i;$('error').textContent='';$('slider').hidden=i>1
+  let seed=527
+  const rand=()=>((seed=seed*16807%2147483647)/2147483647-.5)*2
+  const delay=Number($('shift').value);$('delay').textContent=(delay/48).toFixed(2)+' ms'
+  const n=12288;limit=2048
+  a=Array.from({length:n},(_,k)=>i===2?Math.sin(k*Math.PI/24)*.7:rand()*(.045+[2260,4750,5710,9340].reduce((s,c)=>s+.85*Math.exp(-Math.abs(k-c)/340),0)))
+  b=a.map((v,k)=>i===2?v:i===3?rand()*.6:(a[k-delay]||0)*(i===1?-.84:.84)+rand()*.035)
+  $('source').textContent='合成信号　/　256 ms';analyze()
+}
+$('file').onchange=async e=>{
+  const files=Array.from(e.target.files);e.target.value=''
+  const ticket=++version
+  try{
+    if(files.length!==2||files.some(f=>f.size>12*1024*1024||!f.name.toLowerCase().endsWith('.wav')))throw Error('请选择两段各不超过 12 MB 的 WAV 文件。')
+    const ctx=new OfflineAudioContext(1,1,48000)
+    const buffers=await Promise.all(files.map(async f=>ctx.decodeAudioData(await f.arrayBuffer())))
+    if(ticket!==version)return
+    const n=Math.min(96000,...buffers.map(w=>w.length))
+    if(n<128)throw Error('片段太短。')
+    ;[a,b]=buffers.map(w=>Array.from(w.getChannelData(0).subarray(0,n)));limit=Math.min(24000,Math.floor(n/2))
+    mark(-1);$('slider').hidden=true;$('source').textContent='A '+files[0].name+'　/　B '+files[1].name;$('error').textContent='';analyze()
+  }catch(err){if(ticket===version)$('error').textContent='导入未成功，仍显示上次结果。'+err.message}
+}
+$('shift').oninput=()=>synth(mode);$('align').onchange=plot
+document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>synth(i))
+synth(0)
+</script></html>
