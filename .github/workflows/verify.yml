@@ -56,6 +56,10 @@ jobs:
           document.querySelectorAll('nav button')[5].click()
           if (!document.getElementById('review').textContent.includes('离群窗 15')) throw Error('outlier')
           if (!document.getElementById('align').disabled) throw Error('static alignment')
+          document.querySelectorAll('nav button')[6].click()
+          const offset = /起始偏移 ([0-9.]+)/.exec(document.getElementById('review').textContent)
+          if (!offset || !(Math.abs(Number(offset[1])-864)<0.5)) throw Error('coarse delay')
+          if (!document.getElementById('result').textContent.includes('漂移')) throw Error('clock drift')
           document.body.setAttribute('data-verified','yes')
           </script>
           HTML

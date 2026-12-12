@@ -73,3 +73,16 @@ for kind,lag in [("clip",-53),("dropout",71),("crosstalk",-29)]:
     print(kind,"exact",sum(r["lag"]==lag for r in rows),"trusted",len(trusted),"of",len(rows))
     assert all(r["lag"]==lag and r["rho"]>0 for r in trusted)
     assert len(trusted)>=12
+
+# Concatenated speech with known displacement, not simultaneous devices.
+for delay in (-600,600):
+    cases = []
+    for k in range(6):
+        a = np.concatenate(clips[k::6])
+        cases.append(dict(a=a.tolist(),b=shift(a,delay).tolist(),limit=64))
+    text = "".join(json.dumps(case)+"\n" for case in cases)
+    job = subprocess.run(["node","cli.cjs","--drift","512",str(delay+8)],input=text,
+                         capture_output=True,text=True,check=True)
+    rows = list(map(json.loads,job.stdout.splitlines()))
+    assert len(rows)==6 and all(r["offset"]==delay and r["ppm"]==0 for r in rows),rows
+    print("PASS 6 speech sequences, injected lag",delay,"and imperfect seed")

@@ -25,8 +25,13 @@ pub fn run(input : String) -> String {
 
 ///|
 pub fn drift(input : String, window : Int32) -> String {
+  drift_at(input, window, 0)
+}
+
+///|
+pub fn drift_at(input : String, window : Int32, baseline : Int32) -> String {
   guard decode(input) is Some(request) else { return "null" }
-  @lib.trend(request.a, request.b, window, request.limit)
+  @lib.trend(request.a, request.b, window, request.limit, baseline~)
   .map(v => @json.to_json(v).stringify())
   .unwrap_or("null")
 }

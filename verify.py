@@ -79,6 +79,18 @@ errs = [abs(r["ppm"]-ppm) for ppm,r in zip(rates,batch(cases,"--drift","2048"))]
 assert max(errs)<3, errs
 print(f"PASS continuous resampling, 5 rates, worst error {max(errs):.4f} ppm")
 
+# Simulated resampling around offsets outside the local search range.
+for initial in (-8192,864):
+    shifted = [dict(a=a.tolist(),b=np.interp((i-initial)/(1+rate/1e6),i,a,left=0,right=0).tolist(),limit=64)
+               for rate in rates]
+    rows = batch(shifted,"--drift","2048",str(initial+9))
+    errors = [abs(r["ppm"]-rate) for r,rate in zip(rows,rates)]
+    intercepts = [abs(r["offset"]-initial) for r in rows]
+    print("offset",initial,"max ppm error",max(errors),"max intercept error",max(intercepts))
+    assert max(errors)<6 and max(intercepts)<0.5,(errors,intercepts)
+for value in ("0x10","1.0","2147483648","-2147483649","1e3"):
+    p=subprocess.run(["node","cli.cjs","--drift","2048",value],input="{}",text=True,capture_output=True)
+    assert p.returncode==2 and not p.stdout
 periodic = []
 for size in [257,512,1024]:
     for period in range(5,33):

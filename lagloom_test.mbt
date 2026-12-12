@@ -135,3 +135,26 @@ test "a high-confidence but misplaced endpoint must not widen the fitted baselin
   assert_eq(r.inlier_span, 5 * 512)
   assert_eq(r.max_error, 41.0)
 }
+
+///|
+test "large signed delays use overlap windows in the original reference frame" {
+  let a = noise(24576, 31)
+  for delay in [-864, 864] {
+    let b = Array::makei(a.length(), i => {
+      let j = i - delay
+      if j < 0 || j >= a.length() {
+        0.0
+      } else {
+        -a[j]
+      }
+    })
+    assert_true(@lagloom.trend(a, b, 2048, 256) is None)
+    let f = @lagloom.trend(a, b, 2048, 256, baseline=delay + 11).unwrap()
+    assert_eq(f.offset, delay.to_double())
+    assert_eq(f.ppm, 0.0)
+    assert_eq(f.inliers, 11)
+  }
+  for d in [2147483647, -2147483648, 24576, -24575] {
+    assert_true(@lagloom.trend(a, a, 2048, 256, baseline=d) is None)
+  }
+}

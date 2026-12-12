@@ -9,7 +9,7 @@ import {
 // Values
 pub fn estimate(Array[Double], Array[Double], Int32) -> Estimate?
 
-pub fn trend(Array[Double], Array[Double], Int32, Int32) -> Trend?
+pub fn trend(Array[Double], Array[Double], Int32, Int32, baseline? : Int32) -> Trend?
 
 // Errors
 

@@ -31,15 +31,22 @@ pub fn trend(
   b : Array[Double],
   window : Int32,
   limit : Int32,
+  baseline~ : Int32 = 0,
 ) -> Trend? {
   if window < 16 ||
     window > 262144 ||
     a.length() != b.length() ||
+    baseline <= -a.length() ||
+    baseline >= a.length() ||
     limit <= 0 ||
     limit > window / 2 {
     return None
   }
-  let windows = a.length() / window
+  // Crop only the non-overlap. Keep the fit in original A coordinates
+  // and add the coarse delay back to every local residual.
+  let a0 = if baseline < 0 { -baseline } else { 0 }
+  let b0 = if baseline > 0 { baseline } else { 0 }
+  let windows = (a.length() - a0 - b0) / window
   if windows < 5 || windows > 128 {
     return None
   }
@@ -49,13 +56,17 @@ pub fn trend(
   let xs = []
   let ys = []
   for i in 0..<windows {
-    let start = i * window
-    let end = start + window
-    if estimate(a[start:end].to_owned(), b[start:end].to_owned(), limit)
+    let start = i * window + a0
+    let other = i * window + b0
+    if estimate(
+        a[start:start + window].to_owned(),
+        b[other:other + window].to_owned(),
+        limit,
+      )
       is Some(r) &&
       r.reliable {
       xs.push(start.to_double() + (window - 1).to_double() / 2.0)
-      ys.push(r.lag.to_double())
+      ys.push((r.lag + baseline).to_double())
       indices.push(i)
     } else {
       skipped_windows.push(i)
