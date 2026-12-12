@@ -3,14 +3,14 @@
 svg{width:100%;display:block;margin:12px 0;background:repeating-linear-gradient(90deg,#293a43 0 1px,transparent 1px 10%)}input{accent-color:var(--accent)}input[type=range]{vertical-align:middle;width:clamp(100px,21vw,250px)}#m{color:var(--warn)}#metrics{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}#metrics strong{display:block;font-size:21px}#file{width:1px;height:1px;position:absolute;opacity:0}.file:focus-within{outline:2px solid var(--accent)}.tag{font-size:14px;font-weight:600}#message{margin:8px 0 0}#title{color:var(--accent)}#source{overflow-wrap:anywhere}#delay{display:inline-block;width:75px;text-align:right}
 </style><main><header><b>LagLoom</b><small>MOONBIT　/　AUDIO LAB　　01</small></header>
 <h1>两条音轨，相差多少毫秒？</h1><p>用波形测量时间差、辨别反相，遇到重复节奏时提示复核。音频只在本机处理。</p>
-<nav><button>双轨录制</button><button>反相录音</button><button>循环纯音</button><button>无关录音</button><button>时钟漂移</button><label class="file">导入两段 WAV ↑<input type="file" id="file" multiple accept=".wav,audio/wav"></label></nav>
+<nav><button>双轨录制</button><button>反相录音</button><button>循环纯音</button><button>无关录音</button><button>时钟漂移</button><button>掉音与错剪</button><label class="file">导入两段 WAV ↑<input type="file" id="file" multiple accept=".wav,audio/wav"></label></nav>
 <section><div class="line"><span id="source" class="tag">合成信号</span><label id="slider">注入延迟 <input type="range" id="shift" min="-1800" max="1800" step="12" value="864"><output id="delay"></output></label></div>
 <svg viewBox="0 0 960 180" aria-label="两条音轨的振幅包络" role="img"><path d="M0 44H960M0 136H960" stroke="#476073"/><path id="x" stroke-width="1.6" stroke="#7ae8c6"/><path id="y" stroke-width="1.6" stroke="#ffb480"/></svg>
 <div class="line"><small><span id="title">● A 参考轨</span>　　 <span id="m">● B 对照轨</span></small><label class="tag"><input id="align" type="checkbox"> 预览时间对齐</label></div></section>
 <section aria-live="polite"><div class="line"><div class="metric" id="result"></div><button id="save">导出检测报告 ↓</button></div>
 <p id="message"></p><div id="metrics" class="line"></div></section>
 <section id="driftPanel" hidden><div class="line"><strong>分段漂移估计</strong><small>窗口 2,048 点 · 每窗搜索 ±256 点</small></div>
-<div id="drift" aria-live="polite"></div><small>正值表示 B 逐渐落后。静音、低可信度或超出搜索范围的窗口可能使拟合失败。</small></section>
+<div id="drift" aria-live="polite"></div><div id="review"></div><small>正值表示 B 逐渐落后。静音、低可信度或超出搜索范围的窗口可能使拟合失败。</small></section>
 <div id="error" role="alert"></div><footer>48 kHz · 导入后取首声道前 2 秒，搜索 ±0.5 秒以内。<span>GCC-PHAT　/　0.2.0</span></footer></main>
 <script>const $ = id => document.getElementById(id);
 const api = (()=>{const exports={}; /* CORE */
@@ -35,14 +35,16 @@ function analyze(){
   $('metrics').replaceChildren()
   $('result').textContent=!r?'信号不足':!r.reliable?'需要人工复核':r.lag===0?'整数偏移为零':'B 轨'+(r.lag>0?'滞后 ':'提前 ')+(Math.abs(r.lag)/48).toFixed(3)+' ms'
   $('message').textContent=!r?'请选择非静音片段。':!r.reliable?'峰值不够突出、匹配过弱或存在其他相似位置。暂不建议移动音轨。':(r.rho<0?'检测到反相。':'极性一致。')+(r.lag?'可将 B 轨向'+(r.lag>0?'左':'右')+'移动 '+Math.abs(r.lag)+' 个采样点。':'')
-  if(r)for(const [label,v] of [['整数偏移',r.lag+' 点'],['亚采样估计',r.fractional.toFixed(3)+' 点'],['相关系数',r.rho.toFixed(3)],['相位主峰',r.peak.toFixed(3)],['次峰',r.runner.toFixed(3)],['其他位置相关度',r.rival.toFixed(3)]]){
+  if(r)for(const [label,v] of [['整数偏移',r.lag+' 点'],['亚采样估计',r.fractional.toFixed(3)+' 点'],['相关系数',r.rho.toFixed(3)],['相位主峰',r.peak.toFixed(3)],['次峰',r.runner.toFixed(3)],['竞争偏移 / 相关度',r.rival_lag==null?'无':r.rival_lag+' 点 / '+r.rival.toFixed(3)]]){
     const el=document.createElement('div'),val=document.createElement('strong'),key=document.createElement('small')
     key.textContent=label;val.textContent=v;el.append(key,val);$('metrics').append(el)
   }
   const fit=mode>=4?JSON.parse(api.drift(JSON.stringify({a,b,limit:256}),2048)):undefined
   $('driftPanel').hidden=fit===undefined
   $('drift').textContent=fit?fit.ppm.toFixed(2)+' ppm　·　内点 '+fit.inliers+'/'+fit.windows+' 窗　·　中位残差 '+fit.median_error.toFixed(2)+' 点':'可用窗口不足或偏移不一致，无法估计。'
-  if(fit&&Math.abs(fit.ppm)*fit.span/1e6>1){
+  const windows=ids=>ids.length?ids.map(i=>i+1).join('、'):'无'
+  $('review').textContent=fit?'内点跨度 '+(fit.inlier_span/48000).toFixed(3)+' 秒　·　最大残差 '+fit.max_error.toFixed(2)+' 点　·　跳过窗 '+windows(fit.skipped_windows)+'　·　离群窗 '+windows(fit.outlier_windows):''
+  if(fit&&Math.abs(fit.ppm)*fit.inlier_span/1e6>1){
     $('align').disabled=true
     $('result').textContent='检测到漂移 · '+fit.ppm.toFixed(2)+' ppm'
     $('message').textContent='偏移随时间变化。单次平移无法对齐整段录音。'
@@ -56,14 +58,18 @@ function synth(i){
   let seed=527
   const rand=()=>((seed=seed*16807%2147483647)/2147483647-.5)*2
   const delay=Number($('shift').value);$('delay').textContent=(delay/48).toFixed(2)+' ms'
-  if(i===4){
+  if(i===4||i===5){
     a=Array.from({length:24*2048},(_,k)=>rand()*(.4+.42*Math.sin(k/1400)**2))
     b=a.map((_,k)=>{
       const t=(k-16)/1.00012,j=Math.floor(t)
       return j<0?0:a[j]*(1-(t-j))+a[j+1]*(t-j)
     })
+    if(i===5){
+      b.fill(0,2*2048,3*2048)
+      for(let k=14*2048;k<15*2048;k++)b[k]=a[k-95]
+    }
     limit=256
-    $('source').textContent='连续重采样　/　注入 +120 ppm　/　起始偏移 16 点'
+    $('source').textContent=i===5?'第 3 窗掉音　/　第 15 窗错剪　/　注入 +120 ppm':'连续重采样　/　注入 +120 ppm　/　起始偏移 16 点'
     analyze();return
   }
   const n=12288;limit=2048
@@ -82,7 +88,7 @@ $('file').onchange=async e=>{
     const n=Math.min(96000,...buffers.map(w=>w.length))
     if(n<128)throw Error('片段太短。')
     ;[a,b]=buffers.map(w=>Array.from(w.getChannelData(0).subarray(0,n)));limit=Math.min(24000,Math.floor(n/2))
-    mode=5;mark(-1);$('slider').hidden=true;$('source').textContent='A '+files[0].name+'　/　B '+files[1].name;$('error').textContent='';analyze()
+    mode=6;mark(-1);$('slider').hidden=true;$('source').textContent='A '+files[0].name+'　/　B '+files[1].name;$('error').textContent='';analyze()
   }catch(err){if(ticket===version)$('error').textContent='导入未成功，仍显示上次结果。'+err.message}
 }
 $('shift').oninput=()=>synth(mode);$('align').onchange=plot
