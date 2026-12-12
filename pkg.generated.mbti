@@ -17,6 +17,14 @@ pub fn trend(Array[Double], Array[Double], Int32, Int32, baseline? : Int32) -> T
 
 // Types and methods
 #derive(@debug.Debug, @json.ToJson)
+pub struct AlignmentSpan {
+  a_start : Double
+  a_end : Double
+  b_start : Double
+  b_end : Double
+}
+
+#derive(@debug.Debug, @json.ToJson)
 pub struct Estimate {
   lag : Int32
   fractional : Double
@@ -35,6 +43,9 @@ pub struct Trend {
   median_error : Double
   skipped_windows : Array[Int32]
   outlier_windows : Array[Int32]
+  spans : Array[AlignmentSpan]
+  first_center : Double
+  last_center : Double
   inlier_span : Int32
   max_error : Double
   span : Int32
@@ -44,6 +55,8 @@ pub struct Trend {
   inliers : Int32
   windows : Int32
 }
+pub fn Trend::to_a(Self, Double) -> Double?
+pub fn Trend::to_b(Self, Double) -> Double?
 
 // Type aliases
 

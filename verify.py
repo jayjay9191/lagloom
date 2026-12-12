@@ -1,5 +1,7 @@
 """Independent NumPy oracle against the public JSONL interface. No shared FFT code."""
 import json, subprocess
+from fractions import Fraction
+from statistics import median
 import numpy as np
 
 rng = np.random.default_rng(202612)
@@ -180,3 +182,52 @@ for case,r in zip(cases,batch(cases,"--clip")):
     np.testing.assert_allclose([r["rho"],r["peak"],r["runner"],r["rival"]],
                                [rho(lag),scores.max(),np.sort(scores)[-2],rival],atol=1e-9,rtol=0)
 print("PASS",len(cases),"unequal windows vs NumPy and direct Pearson scan")
+
+# Test all-zero overlaps after nonzero whole-track centering.
+cases = []
+for n in (63,94,101,127,128,165,199,225,256,385,512,513,779,997,1023):
+    for tail in range(1,n//2+1,max(1,n//25)):
+        for pulse in (np.ones(tail),np.linspace(0.3,1,tail)):
+            a,b = np.zeros(n),np.zeros(n)
+            a[-tail:],b[:tail] = pulse,pulse
+            cases.append(dict(a=a.tolist(),b=b.tolist(),limit=n//2))
+silent = 0
+for c,r in zip(cases,batch(cases)):
+    d,n = r["lag"],len(c["a"])
+    a,b = c["a"][max(0,-d):min(n,n-d)],c["b"][max(0,d):min(n,n+d)]
+    if np.ptp(a)==0 or np.ptp(b)==0:
+        silent += 1
+        assert r["rho"]==0 and not r["reliable"],r
+assert silent
+print("PASS",silent,"zero-variance overlaps among",len(cases),"endpoint pairs")
+
+# Exact Theil-Sen reference in original sample coordinates.
+patterns = [[1,3,2,0,0],[0,8,0,8,0,8],[3,None,4,3,3,2,2,2],[1,0,-1,None,-3,-4,-5,2]]
+for baseline,w in [(-273,255),(0,512),(320,256)]:
+    cases = []
+    for ds in patterns:
+        blocks = rng.normal(size=(len(ds),w))
+        b = np.concatenate([np.roll(x,d) if d is not None else np.zeros(w) for x,d in zip(blocks,ds)])
+        cases.append(dict(a=np.pad(blocks.ravel(),(max(0,-baseline),0)).tolist(),
+                          b=np.pad(b,(max(0,baseline),0)).tolist(),limit=32))
+    for ds,r in zip(patterns,batch(cases,"--drift",str(w),str(baseline))):
+        ys = {i:baseline+d for i,d in enumerate(ds) if d is not None}
+        xs = {i:max(0,-baseline)+i*w+Fraction(w-1,2) for i in ys}
+        slope = median((ys[i]-ys[j])/(xs[i]-xs[j]) for i in ys for j in ys if i>j)
+        offset = median(ys[i]-xs[i]*slope for i in ys)
+        good = [i for i in ys if abs(ys[i]-xs[i]*slope-offset)<=1]
+        if 2*len(good)<=len(ds) or 3*len(good)<2*len(ys):
+            assert r is None
+            continue
+        assert r["inliers"]==len(good) and r["outlier_windows"]==[i for i in ys if i not in good],r
+        assert r["first_center"]==xs[good[0]] and r["last_center"]==xs[good[-1]],r
+        assert abs(r["offset"]-offset)<1e-9 and abs(r["ppm"]-slope*1000000)<1e-9,r
+        # Find maximal runs without using the production interval scan.
+        starts = [i for i in good if i-1 not in good and i+1 in good]
+        ends = [i for i in good if i+1 not in good and i-1 in good]
+        assert len(starts)==len(ends)==len(r["spans"])
+        for i,j,span in zip(starts,ends,r["spans"]):
+            assert (span["a_start"],span["a_end"])==(xs[i],xs[j])
+            assert abs(span["b_start"]-(xs[i]*(1+slope)+offset))<1e-9
+            assert abs(span["b_end"]-(xs[j]*(1+slope)+offset))<1e-9
+print("PASS 12 drift cases vs rational slopes, exact residuals and continuous spans")

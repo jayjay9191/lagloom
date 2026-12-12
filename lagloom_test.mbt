@@ -133,6 +133,8 @@ test "a high-confidence but misplaced endpoint must not widen the fitted baselin
   assert_eq(r.inliers, 6)
   assert_eq(r.span, 7 * 512)
   assert_eq(r.inlier_span, 5 * 512)
+  assert_eq(r.first_center, 767.5)
+  assert_eq(r.last_center, 3327.5)
   assert_eq(r.max_error, 41.0)
 }
 
@@ -153,6 +155,9 @@ test "large signed delays use overlap windows in the original reference frame" {
     assert_eq(f.offset, delay.to_double())
     assert_eq(f.ppm, 0.0)
     assert_eq(f.inliers, 11)
+    let crop = if delay < 0 { -(delay + 11) } else { 0 }
+    assert_eq(f.first_center, crop.to_double() + 1023.5)
+    assert_eq(f.last_center, f.first_center + 20480.0)
   }
   for d in [2147483647, -2147483648, 24576, -24575] {
     assert_true(@lagloom.trend(a, a, 2048, 256, baseline=d) is None)
@@ -209,6 +214,9 @@ test "short recording entirely after the old common prefix, both directions" {
     let fit = @lagloom.trend(x, y, 512, 64, baseline=d).unwrap()
     assert_eq(fit.windows, 8)
     assert_eq(fit.offset, d.to_double())
+    let x = fit.first_center + 1024.0
+    assert_eq(fit.to_b(x), Some(x + d.to_double()))
+    assert_eq(fit.to_a(x + d.to_double()), Some(x))
     assert_eq(fit.ppm, 0.0)
   }
   assert_true(@lagloom.trend(a, b, 512, 64, baseline=8896) is None)
@@ -226,4 +234,46 @@ test "odd clip at the final legal half-overlap" {
     assert_eq(r.fractional, d.to_double())
     assert_true(@lagloom.estimate_clip(x, y, 501) is None)
   }
+}
+
+///|
+test "a residual of exactly one sample counts toward the consensus" {
+  let a = noise(5 * 512, 7)
+  let delays = [1, 3, 2, 0, 0]
+  let b = Array::makei(a.length(), i => {
+    let delay = delays[i / 512]
+    if i % 512 < delay {
+      0.0
+    } else {
+      a[i - delay]
+    }
+  })
+  let fit = @lagloom.trend(a, b, 512, 50).unwrap()
+  // The median delay slope is -2/3 sample per window. The five
+  // absolute residuals are 5/3, 1, 2/3, 2/3 and 0.
+  assert_eq(fit.outlier_windows, [0])
+  assert_eq(fit.inliers, 4)
+  assert_eq(fit.inlier_span, 3 * 512)
+  assert_eq(fit.spans.length(), 1)
+  let span = fit.spans[0]
+  assert_true(fit.to_b(span.a_start - 1.0) is None)
+  assert_true(fit.to_a(span.b_end + 1.0) is None)
+  for x in [span.a_start, 1500.25, span.a_end] {
+    let y = fit.to_b(x).unwrap()
+    assert_true((fit.to_a(y).unwrap() - x).abs() < 1.0e-9)
+  }
+  assert_true(fit.to_b(0.0 / 0.0) is None)
+  assert_true(fit.to_a(1.0 / 0.0) is None)
+}
+
+///|
+test "a silent overlap cannot have perfect correlation" {
+  let a = Array::make(63, 0.0)
+  let b = Array::make(63, 0.0)
+  a[62] = 1.0
+  b[0] = 1.0
+  let r = @lagloom.estimate(a, b, 31).unwrap()
+  assert_true(r.lag > 0)
+  assert_eq(r.rho, 0.0)
+  assert_true(!r.reliable)
 }

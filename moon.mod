@@ -1,6 +1,6 @@
 name = "jayjay9191/lagloom"
 
-version = "0.7.0"
+version = "0.8.0"
 
 readme = "README.md"
 
@@ -10,4 +10,4 @@ license = "Apache-2.0"
 
 keywords = [ "audio", "dsp", "gcc-phat" ]
 
-description = "Estimate relative audio delay and polarity with GCC-PHAT and overlap checks."
+description = "Estimate audio delay and clock drift, and map edit markers across continuous inlier spans."

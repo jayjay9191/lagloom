@@ -1,0 +1,46 @@
+# 两个剪辑点能否对齐
+
+执行 `moon test -f 'quickstart*'`。这两个例子只依赖 MoonBit 的公共接口，不需要下载音频。
+
+## B 轨比短片段晚 4,800 个采样点
+
+同采样率下取 48 kHz，相当于晚 100 ms。比较完整短轨与长轨的真实重叠。交换 A、B 后，偏移符号也应反转。
+
+```mbt check
+///|
+test "quickstart locate both directions" {
+  let mut seed = 17
+  let clip = Array::makei(4096, _ => {
+    seed = seed * 48271 % 32749
+    seed.to_double() / 16374.0 - 1.0
+  })
+  let long = Array::make(4800, 0.0) + clip
+  let result = @lagloom.estimate_clip(clip, long, 5000).unwrap()
+  assert_true(result.reliable)
+  assert_eq(result.lag, 4800)
+  assert_eq(result.overlap, 4096)
+  assert_eq(@lagloom.estimate_clip(long, clip, 5000).unwrap().lag, -4800)
+}
+```
+
+## 掉音中间的剪辑点必须留空
+
+下面两轨同步，但第 4 个窗口完全静音。两侧可以插值，中间不作推测。
+
+```mbt check
+///|
+test "quickstart never bridge a dropout" {
+  let mut seed = 73
+  let a = Array::makei(7 * 512, _ => {
+    seed = seed * 48271 % 32749
+    seed.to_double() / 16374.0 - 1.0
+  })
+  let b = Array::makei(a.length(), i => if i / 512 == 3 { 0.0 } else { a[i] })
+  let fit = @lagloom.trend(a, b, 512, 64).unwrap()
+  assert_eq(fit.spans.length(), 2)
+  assert_eq(fit.to_b(512.0), Some(512.0))
+  assert_eq(fit.to_a(2559.5), Some(2559.5))
+  assert_true(fit.to_b(1792.0) is None)
+  assert_true(fit.to_a(1792.0) is None)
+}
+```

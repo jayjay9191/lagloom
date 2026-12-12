@@ -124,23 +124,23 @@ fn overlap_end(a : Array[Double], b : Array[Double], lag : Int32) -> Int32 {
 fn correlation(a : Array[Double], b : Array[Double], lag : Int32) -> Double {
   let start = if lag < 0 { -lag } else { 0 }
   let end = overlap_end(a, b, lag)
+  // Online covariance keeps a constant overlap at exactly zero variance.
+  // After whole-track centering, silence can be a nonzero plateau whose
+  // naive sum divided by its length is a few ulps away from its value.
   let mut x = 0.0
   let mut y = 0.0
-  for i in start..<end {
-    x += a[i]
-    y += b[i + lag]
-  }
-  x /= (end - start).to_double()
-  y /= (end - start).to_double()
   let mut xx = 0.0
   let mut yy = 0.0
   let mut xy = 0.0
   for i in start..<end {
-    let u = a[i] - x
-    let v = b[i + lag] - y
-    xx += u * u
-    yy += v * v
-    xy += u * v
+    let count = (i - start + 1).to_double()
+    let dx = a[i] - x
+    let dy = b[i + lag] - y
+    x += dx / count
+    y += dy / count
+    xx += dx * (a[i] - x)
+    yy += dy * (b[i + lag] - y)
+    xy += dx * (b[i + lag] - y)
   }
   if xx * yy <= 0.0 {
     return 0.0
