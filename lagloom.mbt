@@ -164,7 +164,6 @@ pub fn estimate(
     let t = x[i] * yi[i] - xi[i] * y[i]
     x[i] = r
     xi[i] = t
-    yi[i] = t
     y[i] = (r * r + t * t).sqrt()
     if y[i] > high {
       high = y[i]
@@ -175,13 +174,16 @@ pub fn estimate(
   }
   for i in 0..<n {
     let magnitude = y[i]
-    y[i] = x[i]
+    // Both spectra are Hermitian. Pack PHAT + i * ordinary so one
+    // inverse transform produces two real curves. Scale before packing.
+    let ordinary_re = x[i] / high
+    let ordinary_im = xi[i] / high
     if magnitude <= high * 1.0e-12 {
-      x[i] = 0.0
-      xi[i] = 0.0
+      x[i] = -ordinary_im
+      xi[i] = ordinary_re
     } else {
-      x[i] /= magnitude
-      xi[i] /= magnitude
+      x[i] = x[i] / magnitude - ordinary_im
+      xi[i] = xi[i] / magnitude + ordinary_re
     }
   }
   fft(x, xi, true)
@@ -220,11 +222,10 @@ pub fn estimate(
   let rho = correlation(raw_x, raw_y, lag)
   // Boundary transients can produce a single sharp PHAT peak on a loop.
   // Cross-check against the strongest separated ordinary correlation peak.
-  fft(y, yi, true)
   let mut best = 0.0
   let mut second = lag
   for i in -limit..<(limit + 1) {
-    let score = y[(i + n) % n].abs() / (size - i.abs()).to_double()
+    let score = xi[(i + n) % n].abs() / (size - i.abs()).to_double()
     if (i - lag).abs() > 2 && score > best {
       best = score
       second = i

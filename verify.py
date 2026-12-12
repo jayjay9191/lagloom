@@ -68,3 +68,11 @@ got = batch(cases)
 errors = [abs(r["fractional"]-(4+d)) for r,d in zip(got,offsets)]
 assert max(errors) < 0.05 and all(r["lag"]==4 for r in got), errors
 print(f"PASS fractional shifts n={len(errors)} max error {max(errors):.4f} sample")
+
+a = np.random.default_rng(421).normal(size=24*2048)
+i = np.arange(len(a))
+rates = [-120,-60,0,60,120]
+cases = [dict(a=a.tolist(),b=np.interp((i-16)/(1+rate/1e6),i,a,left=0).tolist(),limit=64) for rate in rates]
+errs = [abs(r["ppm"]-ppm) for ppm,r in zip(rates,batch(cases,"--drift","2048"))]
+assert max(errs)<3, errs
+print(f"PASS continuous resampling, 5 rates, worst error {max(errs):.4f} ppm")
