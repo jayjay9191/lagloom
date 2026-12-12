@@ -8,6 +8,7 @@ def batch(cases, *flags):
                        input="".join(json.dumps(x)+"\n" for x in cases))
     rows = list(map(json.loads,p.stdout.splitlines()))
     assert len(rows)==len(cases), p.stderr
+    assert p.returncode == (2 if None in rows else 0), (p.returncode, p.stderr)
     return rows
 
 def oracle(a,b,limit):

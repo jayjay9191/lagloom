@@ -75,6 +75,8 @@ test "fit drift despite a silent window and a misplaced clip" {
   let r = @lagloom.trend(a, b, 1024, 96).unwrap()
   assert_eq(r.inliers, 7)
   assert_eq(r.accepted, 8)
+  assert_eq(r.span, 8192)
+  assert_true(r.median_error < 1.0e-9)
   assert_true((r.ppm - 976.5625).abs() < 1.0e-6)
   assert_true(@lagloom.trend(a, b, 0, 10) is None)
   assert_true(@lagloom.trend(a, b, 4096, 10) is None)

@@ -3,6 +3,8 @@
 /// further behind over time. None when there are too few consistent windows.
 #derive(ToJson, Debug)
 pub struct Trend {
+  median_error : Double
+  span : Int32
   ppm : Double
   offset : Double
   accepted : Int32
@@ -61,14 +63,25 @@ pub fn trend(
   }
   let slope = median(slopes)
   let offset = median(Array::makei(accepted, i => ys[i] - xs[i] * slope))
+  let errors = []
   let mut inliers = 0
   for i in 0..<accepted {
-    if (ys[i] - offset - slope * xs[i]).abs() <= 1.0 {
+    let error = (ys[i] - offset - slope * xs[i]).abs()
+    errors.push(error)
+    if error <= 1.0 {
       inliers += 1
     }
   }
   if inliers * 2 <= windows || inliers * 3 < accepted * 2 {
     return None
   }
-  Some({ ppm: slope * 1000000.0, offset, accepted, inliers, windows, })
+  Some({
+    median_error: median(errors),
+    span: (xs[accepted - 1] - xs[0]).to_int(),
+    ppm: slope * 1000000.0,
+    offset,
+    accepted,
+    inliers,
+    windows,
+  })
 }
