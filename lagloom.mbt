@@ -109,10 +109,21 @@ fn centered(x : Array[Double], n : Int32) -> Array[Double]? {
 }
 
 ///|
+/// The right edge in A coordinates of the common samples, exclusive.
+fn overlap_end(a : Array[Double], b : Array[Double], lag : Int32) -> Int32 {
+  let edge = b.length() - lag
+  if a.length() < edge {
+    a.length()
+  } else {
+    edge
+  }
+}
+
+///|
 /// Validate the winning offset in the time domain, using only shared samples.
 fn correlation(a : Array[Double], b : Array[Double], lag : Int32) -> Double {
   let start = if lag < 0 { -lag } else { 0 }
-  let end = a.length() - (if lag > 0 { lag } else { 0 })
+  let end = overlap_end(a, b, lag)
   let mut x = 0.0
   let mut y = 0.0
   for i in start..<end {
@@ -145,24 +156,44 @@ pub fn estimate(
   b : Array[Double],
   limit : Int32,
 ) -> Estimate? {
-  let size = a.length()
-  if size < 16 ||
-    size > 262144 ||
-    b.length() != size ||
-    limit < 0 ||
-    limit > size / 2 {
+  if a.length() != b.length() {
     return None
   }
+  estimate_clip(a, b, limit)
+}
+
+///|
+/// Allow different durations. Every candidate must overlap at least half
+/// the shorter recording. The shorter recording may lie inside the other.
+pub fn estimate_clip(
+  a : Array[Double],
+  b : Array[Double],
+  limit : Int32,
+) -> Estimate? {
+  let na = a.length()
+  let nb = b.length()
+  if na < 16 || nb < 16 || na > 262144 || nb > 262144 || limit < 0 {
+    return None
+  }
+  let short = if na < nb { na } else { nb }
+  let needed = (short + 1) / 2
+  let left = na - needed
+  let right = nb - needed
+  if limit > left && limit > right {
+    return None
+  }
+  let lo = if left < limit { -left } else { -limit }
+  let hi = if right < limit { right } else { limit }
   let mut n = 1
-  while n < 2 * size - 1 {
+  while n < na + nb - 1 {
     n *= 2
   }
   guard centered(a, n) is Some(x) else { return None }
   guard centered(b, n) is Some(y) else { return None }
   let xi = Array::make(n, 0.0)
   let yi = Array::make(n, 0.0)
-  let raw_x = x[:size].to_owned()
-  let raw_y = y[:size].to_owned()
+  let raw_x = x[:na].to_owned()
+  let raw_y = y[:nb].to_owned()
   fft(x, xi, false)
   fft(y, yi, false)
   // conj(X) * Y keeps a late second track at a positive lag.
@@ -198,7 +229,7 @@ pub fn estimate(
   let mut peak = -1.0
   let mut runner = 0.0
   let mut lag = 0
-  for i in -limit..<(limit + 1) {
+  for i in lo..<(hi + 1) {
     let score = x[(i + n) % n].abs()
     if score > peak {
       runner = peak
@@ -216,11 +247,13 @@ pub fn estimate(
   // the reported lag or changing the in-range runner.
   let mut outside = 0.0
   let mut outside_index = 0
-  for d in (limit + 1)..<(size / 2 + 1) {
+  for d in (limit + 1)..<(right + 1) {
     if x[d].abs() > outside {
       outside = x[d].abs()
       outside_index = d
     }
+  }
+  for d in (limit + 1)..<(left + 1) {
     if x[n - d].abs() > outside {
       outside = x[n - d].abs()
       outside_index = -d
@@ -233,7 +266,7 @@ pub fn estimate(
   }
   // Three-point sinc peak estimator. Retain signs to handle inverted tracks.
   // Do not interpolate beyond a search boundary or a poorly conditioned peak.
-  let fractional = if lag.abs() == limit {
+  let fractional = if lag == lo || lag == hi {
     lag.to_double()
   } else {
     let k = (lag + n) % n
@@ -263,18 +296,35 @@ pub fn estimate(
     let mut my = 0.0
     let mut xx = 0.0
     let mut yy = 0.0
-    for k in 0..<size {
-      let count = (k + 1).to_double()
-      let u = prefix[k]
-      let v = suffix[size - k - 1]
-      let dx = u - mx
-      let dy = v - my
-      mx += dx / count
-      my += dy / count
-      xx += dx * (u - mx)
-      yy += dy * (v - my)
-      let i = sign * (size - k - 1)
-      if i.abs() > limit || (i - lag).abs() <= 2 {
+    for k in 0..<suffix.length() {
+      let start = suffix.length() - k - 1
+      let v = suffix[start]
+      let count = if k < prefix.length() {
+        let m = (k + 1).to_double()
+        let u = prefix[k]
+        let dx = u - mx
+        let dy = v - my
+        mx += dx / m
+        my += dy / m
+        xx += dx * (u - mx)
+        yy += dy * (v - my)
+        m
+      } else {
+        // Full containment. Replace just one sample of the longer track
+        // instead of recomputing its mean and variance for every lag.
+        let m = prefix.length().to_double()
+        let old = suffix[start + prefix.length()]
+        let prev = my
+        my += (v - old) / m
+        yy += (v - old) * (v - my + old - prev)
+        m
+      }
+      let i = sign * start
+      if i < lo || i > hi || (i - lag).abs() <= 2 {
+        continue
+      }
+      // Sliding subtraction can leave a tiny negative residual on silence.
+      if xx <= 0.0 || yy <= 0.0 {
         continue
       }
       let denom = (xx * yy).sqrt()
@@ -297,7 +347,7 @@ pub fn estimate(
   // The separated-peak test excludes the main lobe. Adjacent offsets
   // can nevertheless be indistinguishable, notably on alternating tones.
   for i in (lag - 2)..<(lag + 3) {
-    if i != lag && i.abs() <= limit {
+    if i != lag && i >= lo && i <= hi {
       let near = correlation(raw_x, raw_y, i).abs()
       if near >= 0.9999 && near > rival {
         second = i
@@ -323,7 +373,7 @@ pub fn estimate(
     },
     rival,
     outside_lag,
-    overlap: size - lag.abs(),
+    overlap: overlap_end(a, b, lag) - (if lag < 0 { -lag } else { 0 }),
     reliable,
   })
 }

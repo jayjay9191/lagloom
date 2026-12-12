@@ -191,3 +191,39 @@ test "a restricted lag search must not promote leakage over the main signal" {
     assert_true(wide.outside_lag is None)
   }
 }
+
+///|
+test "short recording entirely after the old common prefix, both directions" {
+  let a = noise(4096, 19)
+  let b = Array::make(4800, 0.0) + a
+  assert_true(@lagloom.estimate(a, b, 2048) is None)
+  for (x, y, d) in [(a, b, 4800), (b, a, -4800)] {
+    let r = @lagloom.estimate_clip(x, y, 5000).unwrap()
+    assert_eq(r.lag, d)
+    assert_eq(r.overlap, a.length())
+    assert_true(r.reliable && r.rho > 0.9999)
+    let narrow = @lagloom.estimate_clip(x, y, 2048).unwrap()
+    assert_eq(narrow.outside_lag, Some(d))
+    assert_true(!narrow.reliable)
+    assert_true(@lagloom.estimate_clip(x, y, 6849) is None)
+    let fit = @lagloom.trend(x, y, 512, 64, baseline=d).unwrap()
+    assert_eq(fit.windows, 8)
+    assert_eq(fit.offset, d.to_double())
+    assert_eq(fit.ppm, 0.0)
+  }
+  assert_true(@lagloom.trend(a, b, 512, 64, baseline=8896) is None)
+  assert_true(@lagloom.trend(b, a, 512, 64, baseline=4096) is None)
+}
+
+///|
+test "odd clip at the final legal half-overlap" {
+  let a = noise(257, 91)
+  let b = Array::make(500, 0.0) + a[:129].to_owned()
+  for (x, y, d) in [(a, b, 500), (b, a, -500)] {
+    let r = @lagloom.estimate_clip(x, y, 500).unwrap()
+    assert_eq(r.lag, d)
+    assert_eq(r.overlap, 129)
+    assert_eq(r.fractional, d.to_double())
+    assert_true(@lagloom.estimate_clip(x, y, 501) is None)
+  }
+}

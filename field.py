@@ -125,3 +125,29 @@ assert all(abs(r["lag"])<=256 and r.get("outside_lag")==d for r,d in zip(narrow,
 assert trusted>=len(leaks)//2
 assert all(r.get("outside_lag") is None and (not r["reliable"] or r["lag"]==d)
            for r,d in zip(wide,delays))
+
+# Embed each short utterance in a longer track beyond the old common prefix.
+# A second copy is ambiguous even though one occurrence is louder.
+for repeated in (False, True):
+    cases, expected = [], []
+    for i,x in enumerate(clips):
+        delay = len(x)+23
+        if repeated:
+            y = np.r_[np.zeros(87),x,np.zeros(113),0.8*x]
+        else:
+            y = np.r_[np.zeros(delay),-0.6*x,np.zeros(127)]+0.06
+            y += 0.12*np.resize(clips[(i+1)%len(clips)],len(y))
+        for a,b,d in [(x,y,delay),(y,x,-delay)]:
+            cases.append(dict(a=a.tolist(),b=b.tolist(),limit=len(y)-len(x)))
+            expected.append((d,len(x)))
+    text = "".join(json.dumps(c)+"\n" for c in cases)
+    job = subprocess.run(["node","cli.cjs","--clip"],input=text,text=True,
+                         capture_output=True,check=True)
+    rows = list(map(json.loads,job.stdout.splitlines()))
+    assert len(rows)==len(cases)
+    for r,(d,n) in zip(rows,expected):
+        if repeated:
+            assert not r["reliable"] and r["rival"]>0.9999,r
+        else:
+            assert r["reliable"] and r["lag"]==d and r["overlap"]==n and r["rho"]<0,r
+    print("PASS",len(rows),"unequal speech pairs", "repeated: review" if repeated else "unique: located")

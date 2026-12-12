@@ -2,6 +2,8 @@
 package "jayjay9191/lagloom/bridge"
 
 // Values
+pub fn clip(String) -> String
+
 pub fn drift(String, Int32) -> String
 
 pub fn drift_at(String, Int32, Int32) -> String

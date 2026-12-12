@@ -4,5 +4,7 @@ import {
 }
 
 options(
-  link: { "js": { "exports": [ "run", "drift", "drift_at" ], "format": "cjs" } },
+  link: {
+    "js": { "exports": [ "run", "clip", "drift", "drift_at" ], "format": "cjs" },
+  },
 )

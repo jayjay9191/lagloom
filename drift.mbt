@@ -35,9 +35,8 @@ pub fn trend(
 ) -> Trend? {
   if window < 16 ||
     window > 262144 ||
-    a.length() != b.length() ||
     baseline <= -a.length() ||
-    baseline >= a.length() ||
+    baseline >= b.length() ||
     limit <= 0 ||
     limit > window / 2 {
     return None
@@ -46,7 +45,10 @@ pub fn trend(
   // and add the coarse delay back to every local residual.
   let a0 = if baseline < 0 { -baseline } else { 0 }
   let b0 = if baseline > 0 { baseline } else { 0 }
-  let windows = (a.length() - a0 - b0) / window
+  let a_left = a.length() - a0
+  let b_left = b.length() - b0
+  let shared = if a_left < b_left { a_left } else { b_left }
+  let windows = shared / window
   if windows < 5 || windows > 128 {
     return None
   }

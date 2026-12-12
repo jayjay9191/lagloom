@@ -149,3 +149,34 @@ print("PASS reliability check mode and decimal-only window syntax")
 plateau = [1.0]+[1.0-5e-12]*262143
 assert batch([dict(a=plateau,b=plateau,limit=32)])==[None]
 print("PASS full-size near-DC rejection through CLI")
+
+# Direct overlap slices independently verify the sliding Pearson moments.
+cases = []
+for na,nb in [(63,131),(131,63),(96,71),(71,96)]:
+    needed = (min(na,nb)+1)//2
+    lo,hi = needed-na,nb-needed
+    for d in [lo,lo+1,0,(nb-na)//2,nb-na,hi-1,hi]:
+        a,b = rng.normal(size=na),rng.normal(size=nb)
+        start,end = max(0,-d),min(na,nb-d)
+        b[start+d:end+d] = -0.6*a[start:end]+0.11
+        cases.append(dict(a=a.tolist(),b=b.tolist(),limit=max(-lo,hi)))
+assert batch([dict(cases[0],limit=12)]) == [None]
+for case,r in zip(cases,batch(cases,"--clip")):
+    a,b = np.array(case["a"]),np.array(case["b"])
+    needed = (min(len(a),len(b))+1)//2
+    lags = np.arange(needed-len(a),len(b)-needed+1)
+    n = 1 << (len(a)+len(b)-2).bit_length()
+    cross = np.conj(np.fft.rfft(a-a.mean(),n))*np.fft.rfft(b-b.mean(),n)
+    m = abs(cross)
+    phase = np.divide(cross,m,out=np.zeros_like(cross),where=m>m.max()*1e-12)
+    scores = abs(np.fft.irfft(phase,n)[lags])
+    lag = int(lags[scores.argmax()])
+    def rho(d):
+        start,end = max(0,-d),min(len(a),len(b)-d)
+        return np.corrcoef(a[start:end],b[start+d:end+d])[0,1]
+    rival,second = max((abs(rho(d)),d) for d in lags if abs(d-lag)>2)
+    assert r["lag"]==lag and r["rival_lag"]==second,r
+    assert r["overlap"]==min(len(a),len(b)-lag)-max(0,-lag)
+    np.testing.assert_allclose([r["rho"],r["peak"],r["runner"],r["rival"]],
+                               [rho(lag),scores.max(),np.sort(scores)[-2],rival],atol=1e-9,rtol=0)
+print("PASS",len(cases),"unequal windows vs NumPy and direct Pearson scan")
