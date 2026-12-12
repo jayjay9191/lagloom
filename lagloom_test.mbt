@@ -59,3 +59,24 @@ test "half-window boundary and shifts outside the search range" {
   assert_eq(@lagloom.estimate(a, b, 256).unwrap().lag, 256)
   assert_true(!@lagloom.estimate(a, b, 100).unwrap().reliable)
 }
+
+///|
+test "fit drift despite a silent window and a misplaced clip" {
+  let a = noise(9 * 1024, 37)
+  let b = Array::makei(a.length(), i => {
+    let block = i / 1024
+    let delay = if block == 3 { 80 } else { 12 + block }
+    if block == 5 || i < delay {
+      0.0
+    } else {
+      a[i - delay]
+    }
+  })
+  let r = @lagloom.trend(a, b, 1024, 96).unwrap()
+  assert_eq(r.inliers, 7)
+  assert_eq(r.accepted, 8)
+  assert_true((r.ppm - 976.5625).abs() < 1.0e-6)
+  assert_true(@lagloom.trend(a, b, 0, 10) is None)
+  assert_true(@lagloom.trend(a, b, 4096, 10) is None)
+  assert_true(@lagloom.trend(a, Array::make(a.length(), 0.0), 1024, 10) is None)
+}

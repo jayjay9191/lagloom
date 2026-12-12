@@ -9,6 +9,8 @@ import {
 // Values
 pub fn estimate(Array[Double], Array[Double], Int32) -> Estimate?
 
+pub fn trend(Array[Double], Array[Double], Int32, Int32) -> Trend?
+
 // Errors
 
 // Types and methods
@@ -21,6 +23,15 @@ pub struct Estimate {
   overlap : Int32
   rival : Double
   reliable : Bool
+}
+
+#derive(@debug.Debug, @json.ToJson)
+pub struct Trend {
+  ppm : Double
+  offset : Double
+  accepted : Int32
+  inliers : Int32
+  windows : Int32
 }
 
 // Type aliases

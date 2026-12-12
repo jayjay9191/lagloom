@@ -1,0 +1,74 @@
+///|
+/// Fit a clock trend over non-overlapping windows. Positive ppm means B falls
+/// further behind over time. None when there are too few consistent windows.
+#derive(ToJson, Debug)
+pub struct Trend {
+  ppm : Double
+  offset : Double
+  accepted : Int32
+  inliers : Int32
+  windows : Int32
+}
+
+///|
+fn median(values : Array[Double]) -> Double {
+  values.sort()
+  let n = values.length()
+  (values[n / 2] + values[(n - 1) / 2]) / 2.0
+}
+
+///|
+/// Theil-Sen fit of integer delays at window centers. The maximum tolerated
+/// residual is one sample. A trailing partial window is ignored.
+pub fn trend(
+  a : Array[Double],
+  b : Array[Double],
+  window : Int32,
+  limit : Int32,
+) -> Trend? {
+  if window < 16 ||
+    window > 262144 ||
+    a.length() != b.length() ||
+    limit < 0 ||
+    limit > window / 2 {
+    return None
+  }
+  let windows = a.length() / window
+  if windows < 5 || windows > 128 {
+    return None
+  }
+  let xs = []
+  let ys = []
+  for i in 0..<windows {
+    let start = i * window
+    let end = start + window
+    if estimate(a[start:end].to_owned(), b[start:end].to_owned(), limit)
+      is Some(r) &&
+      r.reliable {
+      xs.push(start.to_double() + (window - 1).to_double() / 2.0)
+      ys.push(r.lag.to_double())
+    }
+  }
+  let accepted = xs.length()
+  if accepted < 4 || accepted * 2 <= windows {
+    return None
+  }
+  let slopes = []
+  for j in 1..<accepted {
+    for i in 0..<j {
+      slopes.push((ys[j] - ys[i]) / (xs[j] - xs[i]))
+    }
+  }
+  let slope = median(slopes)
+  let offset = median(Array::makei(accepted, i => ys[i] - xs[i] * slope))
+  let mut inliers = 0
+  for i in 0..<accepted {
+    if (ys[i] - offset - slope * xs[i]).abs() <= 1.0 {
+      inliers += 1
+    }
+  }
+  if inliers * 2 <= windows || inliers * 3 < accepted * 2 {
+    return None
+  }
+  Some({ ppm: slope * 1000000.0, offset, accepted, inliers, windows, })
+}
