@@ -76,3 +76,11 @@ cases = [dict(a=a.tolist(),b=np.interp((i-16)/(1+rate/1e6),i,a,left=0).tolist(),
 errs = [abs(r["ppm"]-ppm) for ppm,r in zip(rates,batch(cases,"--drift","2048"))]
 assert max(errs)<3, errs
 print(f"PASS continuous resampling, 5 rates, worst error {max(errs):.4f} ppm")
+
+periodic = []
+for size in [257,512,1024]:
+    for period in range(5,33):
+        x = np.sin(2*np.pi*np.arange(size)/period) + rng.normal(scale=0.025,size=size)
+        periodic.append(dict(a=x.tolist(), b=(-x).tolist(), limit=size//3))
+assert all(not row["reliable"] for row in batch(periodic))
+print("PASS 84 periodic ambiguity checks")

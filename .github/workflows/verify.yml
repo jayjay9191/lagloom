@@ -4,9 +4,12 @@ permissions:
   contents: read
 jobs:
   regression:
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -15,12 +18,32 @@ jobs:
           python-version: '3.12'
       - name: Install MoonBit
         run: |
-          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          curl --retry 3 -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
       - run: moon version --all
-      - run: moon test --target wasm,wasm-gc,js,native
+      - run: moon test --target wasm,wasm-gc,js,native --release
       - run: moon build --target js --release
       - run: node demo/build.cjs
       - run: python -m pip install numpy
       - run: python verify.py
       - run: moon package
+      - name: Replay pinned public inputs
+        run: python field.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Verify extracted package outside checkout
+        shell: bash
+        run: |
+          set -eo pipefail
+          dest="$(mktemp -d)"
+          unzip -q _build/publish/*.zip -d "$dest"
+          cd "$dest"
+          moon run cmd/main
+          moon test --target wasm-gc,js --release
+          moon build --target js --release
+          node demo/build.cjs
+          python verify.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lagloom-offline
+          path: demo.html
