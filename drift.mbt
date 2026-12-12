@@ -4,6 +4,8 @@
 #derive(ToJson, Debug)
 pub struct Trend {
   median_error : Double
+  skipped_windows : Array[Int32]
+  outlier_windows : Array[Int32]
   inlier_span : Int32
   max_error : Double
   span : Int32
@@ -41,6 +43,9 @@ pub fn trend(
   if windows < 5 || windows > 128 {
     return None
   }
+  let skipped_windows = []
+  let outlier_windows = []
+  let indices = []
   let xs = []
   let ys = []
   for i in 0..<windows {
@@ -51,6 +56,9 @@ pub fn trend(
       r.reliable {
       xs.push(start.to_double() + (window - 1).to_double() / 2.0)
       ys.push(r.lag.to_double())
+      indices.push(i)
+    } else {
+      skipped_windows.push(i)
     }
   }
   let accepted = xs.length()
@@ -80,12 +88,16 @@ pub fn trend(
       }
       last = xs[i]
       inliers += 1
+    } else {
+      outlier_windows.push(indices[i])
     }
   }
   if inliers * 2 <= windows || inliers * 3 < accepted * 2 {
     return None
   }
   Some({
+    skipped_windows,
+    outlier_windows,
     median_error: median(errors),
     inlier_span: (last - first).to_int(),
     max_error,

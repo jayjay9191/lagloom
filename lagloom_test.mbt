@@ -128,6 +128,8 @@ test "a high-confidence but misplaced endpoint must not widen the fitted baselin
     }
   })
   let r = @lagloom.trend(a, b, 512, 80).unwrap()
+  assert_eq(r.outlier_windows, [0, 7])
+  assert_eq(r.skipped_windows, [])
   assert_eq(r.inliers, 6)
   assert_eq(r.span, 7 * 512)
   assert_eq(r.inlier_span, 5 * 512)
