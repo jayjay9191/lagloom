@@ -1,0 +1,51 @@
+"""Independent NumPy oracle against the public JSONL interface. No shared FFT code."""
+import json, subprocess
+import numpy as np
+
+rng = np.random.default_rng(202612)
+def batch(cases, *flags):
+    p = subprocess.run(["node","cli.cjs",*flags],text=True,capture_output=True,
+                       input="".join(json.dumps(x)+"\n" for x in cases))
+    rows = list(map(json.loads,p.stdout.splitlines()))
+    assert len(rows)==len(cases), p.stderr
+    return rows
+
+def oracle(a,b,limit):
+    n = 1 << (len(a)*2-2).bit_length()
+    cross = np.conj(np.fft.rfft(a-a.mean(),n))*np.fft.rfft(b-b.mean(),n)
+    m = np.abs(cross)
+    phase = np.divide(cross,m,out=np.zeros_like(cross),where=m>m.max()*1e-12)
+    curve = abs(np.fft.irfft(phase,n)[np.arange(-limit,limit+1)])
+    lag = int(curve.argmax())-limit
+    rho = np.corrcoef(a[max(-lag,0):len(a)-max(lag,0)],b[max(lag,0):len(a)-max(-lag,0)])[0,1]
+    return lag, curve.max(),np.sort(curve)[-2],rho
+
+cases,expected = [],[]
+for n in [95,128,255,512,997,2048]:
+    limit = n//3
+    for i in range(40):
+        lag = int(rng.integers(-limit,limit+1))
+        a = rng.normal(size=n)
+        b = rng.normal(scale=0.08,size=n)+2.4
+        b[max(lag,0):n-max(-lag,0)] += (-1)**i*a[max(-lag,0):n-max(lag,0)]
+        cases.append(dict(a=a.tolist(),b=b.tolist(),limit=limit))
+        expected.append((lag,oracle(a,b,limit)))
+errors = []
+for (lag,ref),r in zip(expected,batch(cases)):
+    assert r["lag"]==ref[0]==lag, (ref,r)
+    errors.extend(abs(r[k]-v) for k,v in zip(["peak","runner","rho"],ref[1:]))
+assert max(errors) < 1e-8, max(errors)
+print(f"PASS {len(cases)} signed shifts, worst absolute score error {max(errors):.3g}")
+cases = [dict(a=rng.normal(size=512).tolist(),b=rng.normal(size=512).tolist(),limit=128) for _ in range(64)]
+assert all(not r["reliable"] for r in batch(cases))
+print("PASS 64 unrelated pairs flagged for review")
+a = rng.normal(size=9*1024)
+for step in (-1,0,1):
+    b = np.concatenate([np.roll(block,18+i*step) for i,block in enumerate(np.split(a,9))])
+    b[1024:2048]=0
+    b[4096:5120]=np.roll(b[4096:5120],37)
+    result, = batch([dict(a=a.tolist(),b=b.tolist(),limit=96)],"--drift","1024")
+    assert result["inliers"]==7 and abs(result["ppm"]-step*1e6/1024)<1e-6, result
+print("PASS 3 blockwise drift cases with one dropout and one outlier")
+assert batch([dict(a=[1]*32,b=[0]*32,limit=8),dict(a=[1],b=[],limit=2),{}]) == [None]*3
+print("PASS 3 invalid or degenerate windows")
