@@ -86,3 +86,20 @@ test "a drift search cannot infer zero drift without a lag range" {
   let a = noise(512, 12)
   assert_true(@lagloom.trend(a, a, 64, 0) is None)
 }
+
+///|
+test "fractional lag is signed, symmetric and stays in the search window" {
+  let a = noise(1024, 12)
+  let b = Array::makei(1024, i => {
+    if i < 4 {
+      0.0
+    } else {
+      -0.75 * a[i - 3] - 0.25 * a[i - 4]
+    }
+  })
+  let x = @lagloom.estimate(a, b, 64).unwrap()
+  let y = @lagloom.estimate(b, a, 64).unwrap()
+  assert_true(x.fractional > 3.0 && x.fractional <= 3.5)
+  assert_true((x.fractional + y.fractional).abs() < 1.0e-8)
+  assert_eq(@lagloom.estimate(a, b, 3).unwrap().fractional, 3.0)
+}

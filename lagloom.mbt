@@ -4,6 +4,7 @@
 #derive(ToJson, Debug)
 pub struct Estimate {
   lag : Int32
+  fractional : Double
   peak : Double
   runner : Double
   rho : Double
@@ -200,6 +201,22 @@ pub fn estimate(
   if runner < 0.0 {
     runner = 0.0
   }
+  // Three-point sinc peak estimator. Retain signs to handle inverted tracks.
+  // Do not interpolate beyond a search boundary or a poorly conditioned peak.
+  let fractional = if lag.abs() == limit {
+    lag.to_double()
+  } else {
+    let k = (lag + n) % n
+    let left = x[(k + n - 1) % n]
+    let right = x[(k + 1) % n]
+    let denom = left + 2.0 * x[k] + right
+    let delta = if denom.abs() <= 1.0e-12 {
+      0.0
+    } else {
+      (right - left) / denom
+    }
+    lag.to_double() + delta.clamp(min=-0.5, max=0.5)
+  }
   let rho = correlation(raw_x, raw_y, lag)
   // Boundary transients can produce a single sharp PHAT peak on a loop.
   // Cross-check against the strongest separated ordinary correlation peak.
@@ -222,5 +239,14 @@ pub fn estimate(
     peak >= 0.12 &&
     peak > 1.5 * runner &&
     rho.abs() >= 0.6
-  Some({ lag, peak, runner, rho, rival, overlap: size - lag.abs(), reliable, })
+  Some({
+    lag,
+    fractional,
+    peak,
+    runner,
+    rho,
+    rival,
+    overlap: size - lag.abs(),
+    reliable,
+  })
 }

@@ -55,3 +55,15 @@ for args, data in [([],dict(sample,typo=True)),(["--drift","16","extra"], sample
     result = subprocess.run(["node","cli.cjs",*args],input=json.dumps(data),text=True,capture_output=True)
     assert result.returncode==2, (args,result)
 print("PASS strict schema and arguments")
+
+# Independent band-limited shifts using the Fourier shift theorem.
+offsets = np.linspace(-0.48,0.48,25)
+cases = []
+for d in offsets:
+    a = rng.normal(size=2048)
+    b = np.fft.irfft(np.fft.rfft(a)*np.exp(-2j*np.pi*np.fft.rfftfreq(len(a))*(4+d)))
+    cases.append(dict(a=a.tolist(), b=(-b).tolist(), limit=64))
+got = batch(cases)
+errors = [abs(r["fractional"]-(4+d)) for r,d in zip(got,offsets)]
+assert max(errors) < 0.05 and all(r["lag"]==4 for r in got), errors
+print(f"PASS fractional shifts n={len(errors)} max error {max(errors):.4f} sample")

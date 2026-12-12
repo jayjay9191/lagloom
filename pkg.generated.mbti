@@ -17,6 +17,7 @@ pub fn trend(Array[Double], Array[Double], Int32, Int32) -> Trend?
 #derive(@debug.Debug, @json.ToJson)
 pub struct Estimate {
   lag : Int32
+  fractional : Double
   peak : Double
   runner : Double
   rho : Double
