@@ -114,3 +114,22 @@ test "a neighbouring equal peak is ambiguous even in a short range" {
     assert_true(!r.reliable && r.rival > 0.999)
   }
 }
+
+///|
+test "a high-confidence but misplaced endpoint must not widen the fitted baseline" {
+  let a = noise(8 * 512, 7)
+  let b = Array::makei(a.length(), i => {
+    let k = i / 512
+    let shift = if k == 0 || k == 7 { 45 } else { 4 }
+    if i % 512 < shift {
+      0.0
+    } else {
+      a[i - shift]
+    }
+  })
+  let r = @lagloom.trend(a, b, 512, 80).unwrap()
+  assert_eq(r.inliers, 6)
+  assert_eq(r.span, 7 * 512)
+  assert_eq(r.inlier_span, 5 * 512)
+  assert_eq(r.max_error, 41.0)
+}

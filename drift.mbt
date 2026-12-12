@@ -4,6 +4,8 @@
 #derive(ToJson, Debug)
 pub struct Trend {
   median_error : Double
+  inlier_span : Int32
+  max_error : Double
   span : Int32
   ppm : Double
   offset : Double
@@ -64,11 +66,19 @@ pub fn trend(
   let slope = median(slopes)
   let offset = median(Array::makei(accepted, i => ys[i] - xs[i] * slope))
   let errors = []
+  let mut first = 0.0
+  let mut last = 0.0
+  let mut max_error = 0.0
   let mut inliers = 0
   for i in 0..<accepted {
     let error = (ys[i] - offset - slope * xs[i]).abs()
     errors.push(error)
+    max_error = if error > max_error { error } else { max_error }
     if error <= 1.0 {
+      if inliers == 0 {
+        first = xs[i]
+      }
+      last = xs[i]
       inliers += 1
     }
   }
@@ -77,6 +87,8 @@ pub fn trend(
   }
   Some({
     median_error: median(errors),
+    inlier_span: (last - first).to_int(),
+    max_error,
     span: (xs[accepted - 1] - xs[0]).to_int(),
     ppm: slope * 1000000.0,
     offset,

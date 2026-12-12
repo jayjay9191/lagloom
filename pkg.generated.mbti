@@ -30,6 +30,8 @@ pub struct Estimate {
 #derive(@debug.Debug, @json.ToJson)
 pub struct Trend {
   median_error : Double
+  inlier_span : Int32
+  max_error : Double
   span : Int32
   ppm : Double
   offset : Double
