@@ -1,0 +1,56 @@
+"""Replay recorded FSDD speech. Pass a local recordings directory or use gh api."""
+import io, json, subprocess, sys, wave
+from pathlib import Path
+import numpy as np
+
+revision = "26eb9aaf76e81b692f806f9140c2d2777410d7a1"
+base = "repos/Jakobovski/free-spoken-digit-dataset/contents/recordings/"
+rng = np.random.default_rng(20261213)
+
+def read(name):
+    buf = ((Path(sys.argv[1])/name).read_bytes() if len(sys.argv)>1 else
+           subprocess.check_output(["gh","api",base+name+"?ref="+revision,
+                                    "-H","Accept: application/vnd.github.raw"]))
+    with wave.open(io.BytesIO(buf)) as w:
+        assert (w.getnchannels(), w.getframerate(), w.getsampwidth())==(1,8000,2)
+        x = np.frombuffer(w.readframes(w.getnframes()),dtype="<i2").astype(float)
+        return x / abs(x).max()
+
+def shift(x,k):
+    y = np.roll(x,k)
+    if k>0: y[:k]=0
+    if k<0: y[k:]=0
+    return y
+
+voices = ["george","jackson","lucas","nicolas","theo","yweweler"]
+clips = [read(f"{d}_{v}_0.wav") for d in [0,3,7] for v in voices]
+def run(cases):
+    text = "".join(json.dumps(dict(a=a.tolist(),b=b.tolist(),limit=256))+"\n" for a,b in cases)
+    output = subprocess.run(["node","cli.cjs"],input=text,capture_output=True,text=True,check=True)
+    rows = list(map(json.loads,output.stdout.splitlines()))
+    assert len(rows)==len(cases)
+    return rows
+
+for kind, lag in [("direct",137),("inverted",-89),("echo",41),("noise",118)]:
+    cases=[]
+    for a in clips:
+        b = shift(a,lag)
+        if kind=="inverted": b = -0.48*b+0.12
+        if kind=="echo": b += 0.35*shift(b,56)
+        if kind=="noise": b += rng.normal(0,0.05*np.std(b),len(b))
+        cases.append((a,b))
+    rows = run(cases)
+    exact = sum(r["lag"]==lag for r in rows)
+    trusted = [r for r in rows if r["reliable"]]
+    print(kind, "exact",exact,"trusted",len(trusted),"of",len(rows))
+    assert all(r["lag"]==lag and (r["rho"]<0)==(kind=="inverted") for r in trusted)
+    assert exact==len(rows) and len(trusted)>=len(rows)*.75
+
+different = []
+for i,a in enumerate(clips):
+    b=clips[(i+1)%len(clips)]
+    n=min(len(a),len(b))
+    different.append((a[:n],b[:n]))
+rows=run(different)
+assert not any(r["reliable"] for r in rows)
+print("PASS unrelated speech pairs",len(rows))
