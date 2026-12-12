@@ -44,6 +44,23 @@ jobs:
           python field.py
           node cli.cjs < example.jsonl
           test -s demo.html
+      - name: Exercise the offline demo in Chrome
+        shell: bash
+        run: |
+          set -eo pipefail
+          tmp="$(mktemp -d)"
+          cp demo.html "$tmp/test.html"
+          cat >> "$tmp/test.html" <<'HTML'
+          <script>
+          if (!document.getElementById('result').textContent.includes('18.000')) throw Error('initial delay')
+          document.querySelectorAll('nav button')[5].click()
+          if (!document.getElementById('review').textContent.includes('离群窗 15')) throw Error('outlier')
+          if (!document.getElementById('align').disabled) throw Error('static alignment')
+          document.body.setAttribute('data-verified','yes')
+          </script>
+          HTML
+          google-chrome --headless --user-data-dir="$tmp/profile" --dump-dom "file://$tmp/test.html" > "$tmp/output"
+          grep -q '<body data-verified="yes"' "$tmp/output"
       - uses: actions/upload-artifact@v4
         with:
           name: lagloom-offline

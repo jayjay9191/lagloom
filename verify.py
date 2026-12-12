@@ -112,3 +112,8 @@ for window in ["0x400","1e3","16.0"]:
     p=subprocess.run(["node","cli.cjs","--drift",window],input=ok,text=True,capture_output=True)
     assert p.returncode==2 and not p.stdout
 print("PASS reliability check mode and decimal-only window syntax")
+
+# Check the public JSON decoder and energy guard together on a full-size track.
+plateau = [1.0]+[1.0-5e-12]*262143
+assert batch([dict(a=plateau,b=plateau,limit=32)])==[None]
+print("PASS full-size near-DC rejection through CLI")
