@@ -11,3 +11,14 @@ test "FFT forward and inverse on asymmetric complex inputs" {
     }
   }
 }
+
+///|
+test "rounding a long plateau cannot manufacture usable energy" {
+  for level in [1.0, -1.0] {
+    let a = Array::make(262144, level * (1.0 - 5.0e-12))
+    a[0] = level
+    assert_true(centered(a, a.length()) is None)
+    a[0] = level * 0.99999
+    assert_true(centered(a, a.length()) is Some(_))
+  }
+}

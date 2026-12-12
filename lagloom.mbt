@@ -84,8 +84,14 @@ fn centered(x : Array[Double], n : Int32) -> Array[Double]? {
     return None
   }
   let mut mean = 0.0
+  // Compensated summation keeps a long DC plateau from creating
+  // enough spurious residual energy to pass the silence guard.
+  let mut compensation = 0.0
   for v in x {
-    mean += v / scale
+    let add = v / scale - compensation
+    let sum = mean + add
+    compensation = sum - mean - add
+    mean = sum
   }
   mean /= x.length().to_double()
   let a = Array::make(n, 0.0)
