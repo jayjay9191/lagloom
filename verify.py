@@ -49,3 +49,9 @@ for step in (-1,0,1):
 print("PASS 3 blockwise drift cases with one dropout and one outlier")
 assert batch([dict(a=[1]*32,b=[0]*32,limit=8),dict(a=[1],b=[],limit=2),{}]) == [None]*3
 print("PASS 3 invalid or degenerate windows")
+
+sample = json.loads(open("example.jsonl").read())
+for args, data in [([],dict(sample,typo=True)),(["--drift","16","extra"], sample),([], {})]:
+    result = subprocess.run(["node","cli.cjs",*args],input=json.dumps(data),text=True,capture_output=True)
+    assert result.returncode==2, (args,result)
+print("PASS strict schema and arguments")

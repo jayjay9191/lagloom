@@ -7,12 +7,17 @@ priv struct Input {
 }
 
 ///|
-pub fn run(input : String) -> String {
-  let request : Input = @json.from_json(
-    @json.parse(input, reject_duplicate_keys=true),
-  ) catch {
-    _ => return "null"
+fn decode(input : String) -> Input? {
+  let data = @json.parse(input, reject_duplicate_keys=true) catch {
+    _ => return None
   }
+  guard data is Object(fields) && fields.length() == 3 else { return None }
+  Some(@json.from_json(data) catch { _ => return None })
+}
+
+///|
+pub fn run(input : String) -> String {
+  guard decode(input) is Some(request) else { return "null" }
   @lib.estimate(request.a, request.b, request.limit)
   .map(v => @json.to_json(v).stringify())
   .unwrap_or("null")
@@ -20,11 +25,7 @@ pub fn run(input : String) -> String {
 
 ///|
 pub fn drift(input : String, window : Int32) -> String {
-  let request : Input = @json.from_json(
-    @json.parse(input, reject_duplicate_keys=true),
-  ) catch {
-    _ => return "null"
-  }
+  guard decode(input) is Some(request) else { return "null" }
   @lib.trend(request.a, request.b, window, request.limit)
   .map(v => @json.to_json(v).stringify())
   .unwrap_or("null")

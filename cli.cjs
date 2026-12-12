@@ -3,7 +3,7 @@ const api = require('./_build/js/release/build/bridge/bridge.js')
 const input = require('node:readline').createInterface({input:process.stdin, crlfDelay:Infinity})
 const flag = process.argv[2]
 const windowSize = Number(process.argv[3])
-if (flag && (flag !== '--drift' || !Number.isInteger(windowSize) || windowSize<16 || windowSize>262144)) {
+if (process.argv.length !== 2 && (process.argv.length !== 4 || (flag !== '--drift' || !Number.isInteger(windowSize) || windowSize<16 || windowSize>262144))) {
   console.error("usage: node cli.cjs [--drift WINDOW]"); process.exit(2)
 }
 let seen = false
