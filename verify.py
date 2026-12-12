@@ -101,3 +101,14 @@ for c,r in zip(cases,batch(cases)):
     v = c["b"][max(0,d):][:n]
     assert abs(abs(np.corrcoef(u,v)[0,1])-r["rival"])<1e-8,r
 print("PASS",len(cases),"competing offsets independently replayed")
+
+reference = rng.normal(size=256).tolist()
+ok = json.dumps(dict(a=reference, b=reference,limit=32))
+uncertain = json.dumps(cases[0])
+for rows,code in [([ok],0),([uncertain,ok],1),(["{}",uncertain],2),([uncertain,"{}"],2),([],2)]:
+    p=subprocess.run(["node","cli.cjs","--check"],input="\n".join(rows),text=True,capture_output=True)
+    assert p.returncode==code and len(p.stdout.splitlines())==len(rows),(p,code)
+for window in ["0x400","1e3","16.0"]:
+    p=subprocess.run(["node","cli.cjs","--drift",window],input=ok,text=True,capture_output=True)
+    assert p.returncode==2 and not p.stdout
+print("PASS reliability check mode and decimal-only window syntax")
