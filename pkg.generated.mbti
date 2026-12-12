@@ -22,6 +22,7 @@ pub struct Estimate {
   runner : Double
   rho : Double
   overlap : Int32
+  rival_lag : Int32?
   rival : Double
   reliable : Bool
 }

@@ -105,3 +105,12 @@ test "fractional lag is signed, symmetric and stays in the search window" {
   assert_true((x.fractional + y.fractional).abs() < 1.0e-8)
   assert_eq(@lagloom.estimate(a, b, 3).unwrap().fractional, 3.0)
 }
+
+///|
+test "a neighbouring equal peak is ambiguous even in a short range" {
+  let a = Array::makei(256, i => if i % 2 == 0 { 1.0 } else { -1.0 })
+  for limit in [1, 2] {
+    let r = @lagloom.estimate(a, a, limit).unwrap()
+    assert_true(!r.reliable && r.rival > 0.999)
+  }
+}

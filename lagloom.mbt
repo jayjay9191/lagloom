@@ -9,6 +9,7 @@ pub struct Estimate {
   runner : Double
   rho : Double
   overlap : Int32
+  rival_lag : Int32?
   rival : Double
   reliable : Bool
 }
@@ -231,10 +232,21 @@ pub fn estimate(
       second = i
     }
   }
-  let rival = if second == lag {
+  let mut rival = if second == lag {
     0.0
   } else {
     correlation(raw_x, raw_y, second).abs()
+  }
+  // The separated-peak test excludes the main lobe. Adjacent offsets
+  // can nevertheless be indistinguishable, notably on alternating tones.
+  for i in (lag - 2)..<(lag + 3) {
+    if i != lag && i.abs() <= limit {
+      let near = correlation(raw_x, raw_y, i).abs()
+      if near >= 0.9999 && near > rival {
+        second = i
+        rival = near
+      }
+    }
   }
   let reliable = rival < 0.95 * rho.abs() &&
     peak >= 0.12 &&
@@ -246,6 +258,11 @@ pub fn estimate(
     peak,
     runner,
     rho,
+    rival_lag: if second == lag {
+      None
+    } else {
+      Some(second)
+    },
     rival,
     overlap: size - lag.abs(),
     reliable,
