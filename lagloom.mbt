@@ -227,15 +227,45 @@ pub fn estimate(
     lag.to_double() + delta.clamp(min=-0.5, max=0.5)
   }
   let rho = correlation(raw_x, raw_y, lag)
-  // Boundary transients can produce a single sharp PHAT peak on a loop.
-  // Cross-check against the strongest separated ordinary correlation peak.
+  // Compare Pearson magnitudes, not raw products. A quiet repeat may
+  // be an equally good match. Grow each prefix/suffix pair in one sweep.
+  // Their order does not affect moments. The packed FFT supplies dot products.
   let mut best = 0.0
   let mut second = lag
-  for i in -limit..<(limit + 1) {
-    let score = xi[(i + n) % n].abs() / (size - i.abs()).to_double()
-    if (i - lag).abs() > 2 && score > best {
-      best = score
-      second = i
+  for sign in [1, -1] {
+    let (prefix, suffix) = if sign == 1 {
+      (raw_x, raw_y)
+    } else {
+      (raw_y, raw_x)
+    }
+    let mut mx = 0.0
+    let mut my = 0.0
+    let mut xx = 0.0
+    let mut yy = 0.0
+    for k in 0..<size {
+      let count = (k + 1).to_double()
+      let u = prefix[k]
+      let v = suffix[size - k - 1]
+      let dx = u - mx
+      let dy = v - my
+      mx += dx / count
+      my += dy / count
+      xx += dx * (u - mx)
+      yy += dy * (v - my)
+      let i = sign * (size - k - 1)
+      if i.abs() > limit || (i - lag).abs() <= 2 {
+        continue
+      }
+      let denom = (xx * yy).sqrt()
+      // Ignore near-silent overlaps where FFT leakage can dominate.
+      if denom <= high * 1.0e-9 {
+        continue
+      }
+      let score = (xi[(i + n) % n] * high - count * mx * my).abs() / denom
+      if score > best {
+        best = score
+        second = i
+      }
     }
   }
   let mut rival = if second == lag {

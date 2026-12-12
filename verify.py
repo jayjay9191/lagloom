@@ -99,6 +99,26 @@ for size in [257,512,1024]:
 assert all(not row["reliable"] for row in batch(periodic))
 print("PASS 84 periodic ambiguity checks")
 
+# Independently enumerate actual overlap correlations at all separated lags.
+clips = np.random.default_rng(301)
+cases = []
+for shift in (-17, 0, 23):
+    for _ in range(8):
+        a = clips.normal(size=128)*np.linspace(1,0.08,128)
+        b = np.roll(a,shift) + clips.normal(scale=0.03,size=128)
+        cases.append(dict(a=a.tolist(),b=b.tolist(),limit=45))
+for c,r in zip(cases,batch(cases)):
+    a,b = c["a"],c["b"]
+    candidates = {}
+    for d in range(-c["limit"],c["limit"]+1):
+        if abs(d-r["lag"])<=2: continue
+        n = len(a)-abs(d)
+        x,y = a[max(0,-d):][:n],b[max(0,d):][:n]
+        candidates[d] = abs(np.corrcoef(x,y)[0,1])
+    assert r["rival_lag"] == max(candidates,key=candidates.get),r
+    assert abs(r["rival"]-max(candidates.values()))<1e-8,r
+print("PASS",len(cases),"direct Pearson competitor rankings")
+
 # Explicitly replay competing offsets in ordinary sample space.
 cases = []
 for period in (2,3,4,8,16):

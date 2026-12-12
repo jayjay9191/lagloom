@@ -158,3 +158,17 @@ test "large signed delays use overlap windows in the original reference frame" {
     assert_true(@lagloom.trend(a, a, 2048, 256, baseline=d) is None)
   }
 }
+
+///|
+test "quiet echoes can be just as correlated as the loud first clip" {
+  let clip = noise(512, 19)
+  for gain in [0.04, -0.04] {
+    let a = clip + clip.map(x => x * gain) + clip.map(x => x * gain * gain)
+    let b = a.map(x => 0.2 - 0.6 * x)
+    let r = @lagloom.estimate(a, b, 600).unwrap()
+    assert_eq(r.lag, 0)
+    assert_true(!r.reliable && r.rival > 0.99999)
+    assert_true(r.rival_lag is Some(d) && d.abs() == 512)
+    assert_true(@lagloom.estimate(a, b, 511).unwrap().reliable)
+  }
+}

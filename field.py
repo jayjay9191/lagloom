@@ -74,6 +74,21 @@ for kind,lag in [("clip",-53),("dropout",71),("crosstalk",-29)]:
     assert all(r["lag"]==lag and r["rho"]>0 for r in trusted)
     assert len(trusted)>=12
 
+# All three repetitions differ only in gain. Both one-cycle offsets
+# match perfectly even though the loudest cycle dominates raw products.
+echoes = []
+for clip in clips:
+    for gain in (0.04, 0.15, 0.40):
+        x = np.concatenate([clip, clip*gain, clip*gain**2]).tolist()
+        echoes.append(dict(a=x, b=x, limit=len(clip)))
+job = subprocess.run(["node","cli.cjs","--check"],text=True,capture_output=True,
+                     input="".join(json.dumps(c)+"\n" for c in echoes))
+rows = list(map(json.loads,job.stdout.splitlines()))
+assert job.returncode==1 and len(rows)==len(echoes)
+for case,r in zip(echoes,rows):
+    assert not r["reliable"] and abs(r["rival_lag"])==case["limit"] and r["rival"]>0.99999,r
+print("PASS",len(rows),"ambiguous fading speech loops sent to review")
+
 # Concatenated speech with known displacement, not simultaneous devices.
 for delay in (-600,600):
     cases = []
