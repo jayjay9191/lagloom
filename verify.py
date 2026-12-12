@@ -304,3 +304,38 @@ reviews = list(map(json.loads,job.stdout.splitlines()))
 assert [r["advice"] for r in reviews] == ["shift","shift","offset_conflict","offset_conflict","inconsistent"],reviews
 assert all(r["result"]["lag"]==200 and r["result"]["reliable"] for r in reviews)
 print("PASS whole-track vs local shifts, inclusive tolerance and equal-length edits")
+
+# An edit inside a single 2048-sample interval, aligned to the seam of
+# two whole windows, or flush with a non-aligned end. Generate B from the
+# original coordinates, so neither the expected delay nor crop uses review().
+edits = []
+expected = []
+for coarse in [0, 500, -500]:
+    normal = coarse or 100
+    for extra in [0, 1536]:
+        shared = 7*2048 + extra
+        a = np.random.default_rng(6701).integers(-3000,3001,shared+abs(coarse))
+        a[:2048] *= 4
+        cut = shared-2048 if extra else 3*2048+1024
+        t = np.arange(len(a))
+        inside = (t >= cut+max(coarse,0)) & (t < cut+max(coarse,0)+2048)
+        for other in [normal, coarse-80]:
+            pos = t - np.where(inside,other,normal)
+            valid = (pos >= 0) & (pos < len(a))
+            b = np.zeros_like(a)
+            b[valid] = a[pos[valid]]
+            edits.append(dict(a=a.tolist(),b=b.tolist(),limit=4000))
+            expected.append((normal,other,cut+max(-coarse,0)))
+job = subprocess.run(["node","cli.cjs","--review"],input="".join(json.dumps(x)+"\n" for x in edits),
+                     capture_output=True,text=True)
+assert job.returncode == 1,job.stderr
+rows = list(map(json.loads,job.stdout.splitlines()))
+assert len(rows)==len(expected)
+for r,(normal,other,cut) in zip(rows,expected):
+    assert r["result"]["lag"] == normal and r["result"]["reliable"]
+    assert (r["advice"] == "shift") == (normal == other),r
+    if r["advice"] == "window_conflict":
+        c = r["conflict"]
+        assert c["lag"]==other and abs(c["start_a"]-cut)<1024,c
+assert any(r["advice"] == "window_conflict" for r in rows)
+print("PASS 12 split/tail edits and controls with signed coarse offsets")

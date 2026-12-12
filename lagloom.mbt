@@ -408,6 +408,70 @@ pub fn estimate_clip(
 }
 
 ///|
+/// A counterexample to a proposed global shift. Both values use the
+/// original sample coordinates, even for a negative coarse offset.
+#derive(ToJson, Debug)
+pub struct WindowConflict {
+  start_a : Int32
+  lag : Int32
+  reliable : Bool
+}
+
+///|
+/// Extra windows may veto a translation, never increase trend support.
+fn check_shift(
+  a : Array[Double],
+  b : Array[Double],
+  baseline : Int32,
+  lag : Int32,
+  skipped : Array[Int32],
+) -> WindowConflict? {
+  let first = if baseline < 0 { -baseline } else { 0 }
+  let last = overlap_end(a, b, baseline) - 2048
+  let expected = lag - baseline
+  fn probe(x : Int32) -> WindowConflict? {
+    let y = x + baseline
+    let left = a[x:x + 2048].to_owned()
+    let right = b[y:y + 2048].to_owned()
+    guard estimate(left, right, 1024) is Some(other) &&
+      (other.lag - expected).abs() > 1 else {
+      return None
+    }
+    // A near-perfect competing copy can veto the global candidate even
+    // when a secondary peak prevents us from recommending the copy.
+    if other.reliable ||
+      (
+        other.rho.abs() >= 0.9999 &&
+        correlation(left, right, expected).abs() < 0.9999
+      ) {
+      return Some({
+        start_a: x,
+        lag: baseline + other.lag,
+        reliable: other.reliable,
+      })
+    }
+    None
+  }
+  for i in skipped {
+    if probe(first + 2048 * i) is Some(c) {
+      return Some(c)
+    }
+  }
+  // An edit split between two trusted windows can evade both. Probe
+  // their midpoint and the trailing fragment without padding the signal.
+  for x = first + 1024; x <= last; x = x + 2048 {
+    if probe(x) is Some(c) {
+      return Some(c)
+    }
+  }
+  if (last - first) % 1024 != 0 {
+    probe(last)
+  } else {
+    None
+  }
+}
+
+///|
 /// The spectral result is evidence, not permission to shift the whole track.
 /// Only advice == "shift" supports a single translation by result.lag.
 #derive(ToJson, Debug)
@@ -417,6 +481,7 @@ pub struct Review {
   baseline : Int32
   windows : Int32
   advice : String
+  conflict : WindowConflict?
 }
 
 ///|
@@ -429,6 +494,7 @@ pub fn review(a : Array[Double], b : Array[Double], limit : Int32) -> Review? {
   let windows = (overlap_end(a, b, baseline) - start) / 2048
   let fit = trend(a, b, 2048, 256, baseline~)
   let candidate = if result.reliable { "shift" } else { "weak" }
+  let mut conflict = None
   let advice = if result.outside_lag is Some(_) ||
     (result.rival >= 0.6 && result.rival >= 0.95 * result.rho.abs()) {
     "repeat"
@@ -442,23 +508,14 @@ pub fn review(a : Array[Double], b : Array[Double], limit : Int32) -> Review? {
     } else if t.shift_range is Some((lo, hi)) &&
       lo <= result.lag &&
       result.lag <= hi {
-      // An edit just beyond the narrow radius must not pass as silence.
-      // Recheck only skipped windows before authorizing a global shift.
-      let mut decision = candidate
       if result.reliable {
-        for i in t.skipped_windows {
-          let x = start + i * 2048
-          let y = x + baseline
-          if estimate(a[x:x + 2048].to_owned(), b[y:y + 2048].to_owned(), 1024)
-            is Some(wider) &&
-            wider.reliable &&
-            (baseline + wider.lag - result.lag).abs() > 1 {
-            decision = "window_conflict"
-            break
-          }
-        }
+        conflict = check_shift(a, b, baseline, result.lag, t.skipped_windows)
       }
-      decision
+      if conflict is Some(_) {
+        "window_conflict"
+      } else {
+        candidate
+      }
     } else {
       "offset_conflict"
     }
@@ -467,5 +524,5 @@ pub fn review(a : Array[Double], b : Array[Double], limit : Int32) -> Review? {
   } else {
     candidate
   }
-  Some({ result, trend: fit, baseline, windows, advice, })
+  Some({ result, trend: fit, baseline, windows, advice, conflict, })
 }

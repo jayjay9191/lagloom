@@ -58,6 +58,7 @@ pub struct Review {
   baseline : Int32
   windows : Int32
   advice : String
+  conflict : WindowConflict?
 }
 
 #derive(@debug.Debug, @json.ToJson)
@@ -89,6 +90,13 @@ pub struct Trend {
 pub fn Trend::align(Self, Array[Double], Int32, Int32) -> Array[Double]?
 pub fn Trend::to_a(Self, Double) -> Double?
 pub fn Trend::to_b(Self, Double) -> Double?
+
+#derive(@debug.Debug, @json.ToJson)
+pub struct WindowConflict {
+  start_a : Int32
+  lag : Int32
+  reliable : Bool
+}
 
 // Type aliases
 

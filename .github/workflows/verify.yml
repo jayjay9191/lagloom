@@ -91,6 +91,9 @@ jobs:
           if (!document.getElementById('result').textContent.includes('偏移冲突') ||
               !document.getElementById('align').disabled || document.querySelector('#spans button:enabled'))
             throw Error('loud opening overrides later edit')
+          document.querySelectorAll('nav button')[14].click()
+          if (!document.getElementById('message').textContent.includes('-80 点') ||
+              !document.getElementById('align').disabled) throw Error('cross-window edit')
           // Odd-length metadata chunk followed by fmt. The data body is omitted here.
           const header = new Uint8Array(46)
           header.set([82,73,70,70,38,0,0,0,87,65,86,69,74,85,78,75,1])

@@ -510,3 +510,31 @@ test "an edit outside the local search cannot disappear as a skipped window" {
     assert_false(r.advice == "shift")
   }
 }
+
+///|
+test "a conflicting edit need not start at a multiple of the window size" {
+  for (extra, at) in [(0, 3 * 2048 + 1024), (1536, 6 * 2048 + 1536)] {
+    let a = noise(7 * 2048 + extra, 623)
+    for i in 0..<2048 {
+      a[i] *= 4.0
+    }
+    for late in [100, -80] {
+      let b = Array::makei(a.length(), i => {
+        let k = i - (if i >= at && i < at + 2048 { late } else { 100 })
+        if k < 0 || k >= a.length() {
+          0.0
+        } else {
+          a[k]
+        }
+      })
+      let check = @lagloom.review(a, b, 4000).unwrap()
+      assert_eq(check.result.lag, 100)
+      assert_eq(check.advice == "shift", late == 100)
+      if late != 100 && check.advice == "window_conflict" {
+        let c = check.conflict.unwrap()
+        assert_eq(c.lag, late)
+        assert_true(c.start_a >= 0 && c.start_a + 2048 <= a.length())
+      }
+    }
+  }
+}
