@@ -43,3 +43,22 @@ pub fn drift_at(input : String, window : Int32, baseline : Int32) -> String {
   .map(v => @json.to_json(v).stringify())
   .unwrap_or("null")
 }
+
+///|
+pub fn align(
+  input : String,
+  window : Int32,
+  baseline : Int32,
+  start : Int32,
+  count : Int32,
+) -> String {
+  guard decode(input) is Some(request) else { return "null" }
+  guard @lib.trend(request.a, request.b, window, request.limit, baseline~)
+    is Some(fit) else {
+    return "null"
+  }
+  fit
+  .align(request.b, start, count)
+  .map(v => @json.to_json(v).stringify())
+  .unwrap_or("null")
+}

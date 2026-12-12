@@ -41,6 +41,7 @@ jobs:
           moon build --target js --release
           node demo/build.cjs
           python verify.py
+          python align_reference.py
           python field.py
           node cli.cjs < example.jsonl
           test -s demo.html
@@ -57,6 +58,9 @@ jobs:
           if (!document.getElementById('review').textContent.includes('离群窗 15')) throw Error('outlier')
           if (!document.getElementById('align').disabled) throw Error('static alignment')
           if (document.querySelectorAll('#spans .line').length !== 4) throw Error('dropout and edit must split the timeline')
+          document.querySelectorAll('#spans button')[1].click()
+          const scores = document.querySelectorAll('#spans output')[1].textContent.split('→')
+          if (!(Number(scores[1]) > 0.75)) throw Error('drift resampling')
           document.querySelectorAll('nav button')[6].click()
           const offset = /起始偏移 ([0-9.]+)/.exec(document.getElementById('review').textContent)
           if (!offset || !(Math.abs(Number(offset[1])-864)<0.5)) throw Error('coarse delay')

@@ -231,3 +231,30 @@ for baseline,w in [(-273,255),(0,512),(320,256)]:
             assert abs(span["b_start"]-(xs[i]*(1+slope)+offset))<1e-9
             assert abs(span["b_end"]-(xs[j]*(1+slope)+offset))<1e-9
 print("PASS 12 drift cases vs rational slopes, exact residuals and continuous spans")
+
+# Independently calculate a normalized windowed-sinc matrix for both signs.
+# Consecutive blocks give exact integer lags at the centers.
+drifts = []
+for direction in [-1,0,1]:
+    blocks = np.random.default_rng(923).normal(size=(9,512))
+    data = np.concatenate([np.roll(x,13+direction*i) for i,x in enumerate(blocks)])
+    drifts.append(dict(a=blocks.ravel().tolist(), b=data.tolist(), limit=64))
+aligned = batch(drifts,"--align","512","0","1280","1536")
+for direction,case,y in zip([-1,0,1],drifts,aligned):
+    scale = 1 + direction/512
+    target = np.arange(1280,2816)
+    positions = target + 13 + direction*(target-255.5)/512
+    indices = np.floor(positions).astype(int)[:,None] + np.arange(-7,9)
+    distances = positions[:,None] - indices
+    weights = np.sinc(distances / max(1,scale)) * np.cos(np.pi*distances/16)**2
+    expected = (np.asarray(case["b"])[indices]*weights).sum(axis=1)/weights.sum(axis=1)
+    np.testing.assert_allclose(y,expected,rtol=0,atol=2e-11)
+for start,count in [(256,1),(0,4),(4000,512)]:
+    assert batch([drifts[0]],"--align","512","0",str(start),str(count))==[None]
+bad = dict(drifts[1],b=drifts[1]["b"].copy())
+bad["b"][2048:2560] = [0.0]*512
+assert batch([bad],"--align","512","0","1280","2048")==[None]
+for tail in [["1280"],["0","0"],["2147483648","4"],["-1","4"],["0","262145"],["0","4","5"]]:
+    job = subprocess.run(["node","cli.cjs","--align","512","0",*tail],input=json.dumps(drifts[0]),capture_output=True,text=True)
+    assert job.returncode == 2 and not job.stdout,tail
+print("PASS 4608 resampled points vs NumPy, gaps, kernel edges and invalid CLI ranges")

@@ -22,6 +22,8 @@ pub struct AlignmentSpan {
   a_end : Double
   b_start : Double
   b_end : Double
+  clip_start : Int32
+  clip_count : Int32
 }
 
 #derive(@debug.Debug, @json.ToJson)
@@ -55,6 +57,7 @@ pub struct Trend {
   inliers : Int32
   windows : Int32
 }
+pub fn Trend::align(Self, Array[Double], Int32, Int32) -> Array[Double]?
 pub fn Trend::to_a(Self, Double) -> Double?
 pub fn Trend::to_b(Self, Double) -> Double?
 

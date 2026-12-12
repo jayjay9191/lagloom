@@ -277,3 +277,35 @@ test "a silent overlap cannot have perfect correlation" {
   assert_eq(r.rho, 0.0)
   assert_true(!r.reliable)
 }
+
+///|
+test "resample a synchronous channel, reject missing taps and preserve DC" {
+  let a = noise(512 * 7, 3)
+  let b = Array::makei(a.length(), i => {
+    let delay = 6 + i / 512
+    if i % 512 < delay {
+      0.0
+    } else {
+      a[i - delay]
+    }
+  })
+  let fit = @lagloom.trend(a, b, 512, 50).unwrap()
+  let part = fit.spans[0]
+  assert_true(part.clip_count > 0)
+  assert_eq(
+    fit.align(b, part.clip_start, part.clip_count).unwrap().length(),
+    part.clip_count,
+  )
+  let channel = Array::make(b.length(), 0.75)
+  let samples = fit.align(channel, 750, 1000).unwrap()
+  assert_eq(samples.length(), 1000)
+  for value in samples {
+    assert_true((value - 0.75).abs() < 1.0e-12)
+  }
+  channel[800] = 0.0 / 0.0
+  assert_true(fit.align(channel, 750, 1000) is None)
+  assert_true(fit.align(b, 256, 1) is None)
+  assert_true(fit.align(b, 256, 0) is None)
+  assert_true(fit.align(b, 2147483647, 32) is None)
+  assert_true(fit.align([], 512, 128) is None)
+}

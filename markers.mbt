@@ -7,6 +7,10 @@ pub struct AlignmentSpan {
   a_end : Double
   b_start : Double
   b_end : Double
+  // Suggested first block on A, with room for the interpolation taps.
+  // A zero count means the span only supports marker conversion.
+  clip_start : Int32
+  clip_count : Int32
 }
 
 ///|
@@ -21,6 +25,13 @@ fn aligned_spans(
   let spans = []
   if scale <= 0.0 {
     return spans
+  }
+  // Integer translations read a single sample. Otherwise leave eight
+  // samples of support on B at each end, expressed in A coordinates.
+  let padding = if scale == 1.0 && offset == offset.floor() {
+    0.0
+  } else {
+    (8.0 / scale).ceil()
   }
   let mut j = 0
   while j < indices.length() {
@@ -37,7 +48,15 @@ fn aligned_spans(
     let b_start = a_start * scale + offset
     let b_end = a_end * scale + offset
     if b_start >= 0.0 && b_end <= (b_length - 1).to_double() {
-      spans.push({ a_start, a_end, b_start, b_end, })
+      let first = a_start.ceil() + padding
+      let last = a_end.floor() - padding
+      let (clip_start, clip_count) = if last < first {
+        (a_start.ceil().to_int(), 0)
+      } else {
+        let count = (last - first).to_int() + 1
+        (first.to_int(), if count > MAX_CLIP { MAX_CLIP } else { count })
+      }
+      spans.push({ a_start, a_end, b_start, b_end, clip_start, clip_count, })
     }
   }
   spans

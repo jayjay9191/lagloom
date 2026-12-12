@@ -2,6 +2,8 @@
 package "jayjay9191/lagloom/bridge"
 
 // Values
+pub fn align(String, Int32, Int32, Int32, Int32) -> String
+
 pub fn clip(String) -> String
 
 pub fn drift(String, Int32) -> String

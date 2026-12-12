@@ -1,6 +1,6 @@
 name = "jayjay9191/lagloom"
 
-version = "0.8.0"
+version = "0.9.0"
 
 readme = "README.md"
 
@@ -10,4 +10,4 @@ license = "Apache-2.0"
 
 keywords = [ "audio", "dsp", "gcc-phat" ]
 
-description = "Estimate audio delay and clock drift, and map edit markers across continuous inlier spans."
+description = "Estimate audio delay and clock drift, map edit markers and resample continuous inlier spans."

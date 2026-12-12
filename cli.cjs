@@ -6,17 +6,23 @@ const windowSize = Number(process.argv[3])
 const clip = flag === '--clip' && process.argv.length === 3
 const check = flag === '--check' && process.argv.length === 3
 const baseline = Number(process.argv[4] ?? 0)
-const drift = flag === '--drift' && (process.argv.length === 4 ||
-  (process.argv.length === 5 && /^-?[0-9]+$/.test(process.argv[4]) && Math.abs(baseline)<=2147483647)) && /^[0-9]+$/.test(process.argv[3]) &&
-  windowSize >= 16 && windowSize <= 262144
-if (process.argv.length !== 2 && !check && !clip && !drift) {
-  console.error("usage: node cli.cjs [--check|--clip|--drift WINDOW [BASELINE]]"); process.exit(2)
+const hasWindow = /^[0-9]+$/.test(process.argv[3]) && windowSize >= 16 && windowSize <= 262144
+const hasBaseline = /^-?[0-9]+$/.test(process.argv[4]) && Math.abs(baseline)<=2147483647
+const drift = flag === '--drift' && hasWindow && (process.argv.length === 4 ||
+  (process.argv.length === 5 && hasBaseline))
+const start = Number(process.argv[5]), count = Number(process.argv[6])
+const align = flag === '--align' && hasWindow && hasBaseline && process.argv.length === 7 &&
+  /^[0-9]+$/.test(process.argv[5]) && start<=2147483647 &&
+  /^[0-9]+$/.test(process.argv[6]) && count>=1 && count<=262144
+if (process.argv.length !== 2 && !check && !clip && !drift && !align) {
+  console.error("usage: node cli.cjs [--check|--clip|--drift WINDOW [BASELINE]|--align WINDOW BASELINE START COUNT]"); process.exit(2)
 }
 let seen = false
 input.on('line', line => {
   if (!line.trim()) return
   seen = true
-  const output = drift ? api.drift_at(line, windowSize, baseline) : clip ? api.clip(line) : api.run(line)
+  const output = align ? api.align(line, windowSize, baseline, start, count) :
+    drift ? api.drift_at(line, windowSize, baseline) : clip ? api.clip(line) : api.run(line)
   console.log(output)
   if (output === 'null') process.exitCode = 2
   else if (check && !JSON.parse(output).reliable && !process.exitCode) process.exitCode = 1

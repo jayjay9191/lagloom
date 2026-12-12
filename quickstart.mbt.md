@@ -38,9 +38,13 @@ test "quickstart never bridge a dropout" {
   let b = Array::makei(a.length(), i => if i / 512 == 3 { 0.0 } else { a[i] })
   let fit = @lagloom.trend(a, b, 512, 64).unwrap()
   assert_eq(fit.spans.length(), 2)
+  assert_eq(fit.spans[0].clip_start, 256)
+  assert_eq(fit.spans[0].clip_count, 1024)
   assert_eq(fit.to_b(512.0), Some(512.0))
   assert_eq(fit.to_a(2559.5), Some(2559.5))
   assert_true(fit.to_b(1792.0) is None)
   assert_true(fit.to_a(1792.0) is None)
+  assert_eq(fit.align(b, 512, 256).unwrap(), a[512:768].to_owned())
+  assert_true(fit.align(b, 512, 2048) is None)
 }
 ```
