@@ -24,8 +24,8 @@ def shift(x,k):
 
 voices = ["george","jackson","lucas","nicolas","theo","yweweler"]
 clips = [read(f"{d}_{v}_0.wav") for d in [0,3,7] for v in voices]
-def run(cases):
-    text = "".join(json.dumps(dict(a=a.tolist(),b=b.tolist(),limit=256))+"\n" for a,b in cases)
+def run(cases,limit=256):
+    text = "".join(json.dumps(dict(a=a.tolist(),b=b.tolist(),limit=limit))+"\n" for a,b in cases)
     output = subprocess.run(["node","cli.cjs"],input=text,capture_output=True,text=True,check=True)
     rows = list(map(json.loads,output.stdout.splitlines()))
     assert len(rows)==len(cases)
@@ -101,3 +101,27 @@ for delay in (-600,600):
     rows = list(map(json.loads,job.stdout.splitlines()))
     assert len(rows)==6 and all(r["offset"]==delay and r["ppm"]==0 for r in rows),rows
     print("PASS 6 speech sequences, injected lag",delay,"and imperfect seed")
+
+# Strong direct sound outside the configured search. A zero-lag leak can
+# otherwise pass both PHAT prominence and time-domain similarity checks.
+leaks, controls, delays = [], [], []
+for a in clips:
+    for d in (-320,320):
+        shifted = shift(a,d)
+        leaks.append((a,shifted+0.85*a))
+        controls.append((a,a+0.25*shifted))
+        delays.append(d)
+narrow = run(leaks)
+wide = run(leaks,512)
+weak = run(controls)
+false_accepts = sum(r["reliable"] for r in narrow)
+found = sum(r["lag"]==d for r,d in zip(wide,delays))
+trusted = sum(r["reliable"] for r in wide)
+stable = sum(r["reliable"] and r["lag"]==0 for r in weak)
+print("speech leakage: false accepts",false_accepts,"wide peaks",found,
+      "wide trusted",trusted,"weak controls",stable,"of",len(leaks))
+assert not false_accepts and stable==len(leaks)
+assert all(abs(r["lag"])<=256 and r.get("outside_lag")==d for r,d in zip(narrow,delays))
+assert trusted>=len(leaks)//2
+assert all(r.get("outside_lag") is None and (not r["reliable"] or r["lag"]==d)
+           for r,d in zip(wide,delays))

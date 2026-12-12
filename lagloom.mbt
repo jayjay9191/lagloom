@@ -11,6 +11,7 @@ pub struct Estimate {
   overlap : Int32
   rival_lag : Int32?
   rival : Double
+  outside_lag : Int32?
   reliable : Bool
 }
 
@@ -210,6 +211,26 @@ pub fn estimate(
   if runner < 0.0 {
     runner = 0.0
   }
+  // A narrow search can hide the direct sound and promote a weaker leak.
+  // Inspect the existing PHAT curve out to half overlap, without moving
+  // the reported lag or changing the in-range runner.
+  let mut outside = 0.0
+  let mut outside_index = 0
+  for d in (limit + 1)..<(size / 2 + 1) {
+    if x[d].abs() > outside {
+      outside = x[d].abs()
+      outside_index = d
+    }
+    if x[n - d].abs() > outside {
+      outside = x[n - d].abs()
+      outside_index = -d
+    }
+  }
+  let outside_lag = if outside >= 0.12 && peak <= 1.5 * outside {
+    Some(outside_index)
+  } else {
+    None
+  }
   // Three-point sinc peak estimator. Retain signs to handle inverted tracks.
   // Do not interpolate beyond a search boundary or a poorly conditioned peak.
   let fractional = if lag.abs() == limit {
@@ -284,7 +305,8 @@ pub fn estimate(
       }
     }
   }
-  let reliable = rival < 0.95 * rho.abs() &&
+  let reliable = outside_lag is None &&
+    rival < 0.95 * rho.abs() &&
     peak >= 0.12 &&
     peak > 1.5 * runner &&
     rho.abs() >= 0.6
@@ -300,6 +322,7 @@ pub fn estimate(
       Some(second)
     },
     rival,
+    outside_lag,
     overlap: size - lag.abs(),
     reliable,
   })

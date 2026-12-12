@@ -62,6 +62,11 @@ jobs:
           if (!document.getElementById('result').textContent.includes('漂移')) throw Error('clock drift')
           document.querySelectorAll('nav button')[7].click()
           if (!document.getElementById('result').textContent.includes('复核') || !document.getElementById('align').disabled) throw Error('ambiguous fading loop')
+          document.querySelectorAll('nav button')[8].click()
+          const expand = document.getElementById('expand')
+          if (expand.hidden || !document.getElementById('align').disabled) throw Error('out-of-range leak')
+          expand.click()
+          if (!expand.hidden || !document.getElementById('source').textContent.includes('512')) throw Error('wider search')
           document.body.setAttribute('data-verified','yes')
           </script>
           HTML

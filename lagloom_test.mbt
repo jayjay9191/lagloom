@@ -172,3 +172,22 @@ test "quiet echoes can be just as correlated as the loud first clip" {
     assert_true(@lagloom.estimate(a, b, 511).unwrap().reliable)
   }
 }
+
+///|
+test "a restricted lag search must not promote leakage over the main signal" {
+  let a = noise(4096, 19)
+  for delay in [-320, 320] {
+    let b = Array::makei(a.length(), i => {
+      let j = i - delay
+      0.85 * a[i] + (if j < 0 || j >= a.length() { 0.0 } else { a[j] })
+    })
+    let r = @lagloom.estimate(a, b, 256).unwrap()
+    assert_eq(r.lag, 0)
+    assert_true(r.peak > 1.5 * r.runner && r.rho > 0.6)
+    assert_eq(r.outside_lag, Some(delay))
+    assert_true(!r.reliable)
+    let wide = @lagloom.estimate(a, b, 320).unwrap()
+    assert_eq(wide.lag, delay)
+    assert_true(wide.outside_lag is None)
+  }
+}
