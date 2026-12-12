@@ -46,6 +46,8 @@ for step in (-1,0,1):
     b[1024:2048]=0
     b[4096:5120]=np.roll(b[4096:5120],37)
     result, = batch([dict(a=a.tolist(),b=b.tolist(),limit=96)],"--drift","1024")
+    assert result["skipped_windows"]==[1] and result["outlier_windows"]==[4],result
+    assert abs(result["max_error"]-37)<1e-6 and result["inlier_span"]==8192
     assert result["inliers"]==7 and abs(result["ppm"]-step*1e6/1024)<1e-6, result
 print("PASS 3 blockwise drift cases with one dropout and one outlier")
 assert batch([dict(a=[1]*32,b=[0]*32,limit=8),dict(a=[1],b=[],limit=2),{}]) == [None]*3
@@ -84,3 +86,18 @@ for size in [257,512,1024]:
         periodic.append(dict(a=x.tolist(), b=(-x).tolist(), limit=size//3))
 assert all(not row["reliable"] for row in batch(periodic))
 print("PASS 84 periodic ambiguity checks")
+
+# Explicitly replay competing offsets in ordinary sample space.
+cases = []
+for period in (2,3,4,8,16):
+    for gain in (1,-1):
+        a = np.tile(np.arange(period,dtype=float), 256//period)
+        cases.append(dict(a=a.tolist(),b=(a*gain).tolist(),limit=max(1,period-1 if period==2 else period)))
+for c,r in zip(cases,batch(cases)):
+    d = r["rival_lag"]
+    assert not r["reliable"] and d is not None and d!=r["lag"] and abs(d)<=c["limit"],r
+    n = len(c["a"])-abs(d)
+    u = c["a"][max(0,-d):][:n]
+    v = c["b"][max(0,d):][:n]
+    assert abs(abs(np.corrcoef(u,v)[0,1])-r["rival"])<1e-8,r
+print("PASS",len(cases),"competing offsets independently replayed")
