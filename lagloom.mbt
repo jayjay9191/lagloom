@@ -486,7 +486,7 @@ pub struct Review {
 
 ///|
 /// Cross-check the PHAT candidate with independent 2048-sample windows.
-/// A short clip lacks the five windows needed for a second measurement.
+/// Fewer than five windows can veto a shift but cannot establish drift.
 pub fn review(a : Array[Double], b : Array[Double], limit : Int32) -> Review? {
   guard estimate_clip(a, b, limit) is Some(result) else { return None }
   let baseline = if result.lag.abs() > 256 { result.lag } else { 0 }
@@ -494,8 +494,7 @@ pub fn review(a : Array[Double], b : Array[Double], limit : Int32) -> Review? {
   let windows = (overlap_end(a, b, baseline) - start) / 2048
   let fit = trend(a, b, 2048, 256, baseline~)
   let candidate = if result.reliable { "shift" } else { "weak" }
-  let mut conflict = None
-  let advice = if result.outside_lag is Some(_) ||
+  let decision = if result.outside_lag is Some(_) ||
     (result.rival >= 0.6 && result.rival >= 0.95 * result.rho.abs()) {
     "repeat"
   } else if fit is Some(t) {
@@ -508,14 +507,7 @@ pub fn review(a : Array[Double], b : Array[Double], limit : Int32) -> Review? {
     } else if t.shift_range is Some((lo, hi)) &&
       lo <= result.lag &&
       result.lag <= hi {
-      if result.reliable {
-        conflict = check_shift(a, b, baseline, result.lag, t.skipped_windows)
-      }
-      if conflict is Some(_) {
-        "window_conflict"
-      } else {
-        candidate
-      }
+      candidate
     } else {
       "offset_conflict"
     }
@@ -524,5 +516,17 @@ pub fn review(a : Array[Double], b : Array[Double], limit : Int32) -> Review? {
   } else {
     candidate
   }
+  // Five windows are needed to estimate drift, not to disprove a shift.
+  // Without a trend none of the full windows has been checked yet.
+  let conflict = if decision == "shift" && windows > 0 {
+    let unchecked = match fit {
+      Some(t) => t.skipped_windows
+      None => Array::makei(windows, i => i)
+    }
+    check_shift(a, b, baseline, result.lag, unchecked)
+  } else {
+    None
+  }
+  let advice = if conflict is Some(_) { "window_conflict" } else { decision }
   Some({ result, trend: fit, baseline, windows, advice, conflict, })
 }

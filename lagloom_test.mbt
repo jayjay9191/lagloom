@@ -538,3 +538,33 @@ test "a conflicting edit need not start at a multiple of the window size" {
     }
   }
 }
+
+///|
+test "lack of drift evidence must not hide a conflicting short tail" {
+  for n in [4096, 6144, 8192, 10239, 10240] {
+    let a = noise(n, 321)
+    for i in 0..<(n - 2048) {
+      a[i] *= 8.0
+    }
+    for tail in [100, -80] {
+      let b = Array::makei(n, i => {
+        let j = i - (if i < n - 2048 { 100 } else { tail })
+        if j < 0 || j >= n {
+          0.0
+        } else {
+          a[j]
+        }
+      })
+      let r = @lagloom.review(a, b, 1024).unwrap()
+      assert_eq(r.result.lag, 100)
+      assert_eq(r.advice == "shift", tail == 100)
+      if tail == -80 && n < 10240 {
+        assert_true(r.trend is None)
+        assert_eq(r.advice, "window_conflict")
+        assert_eq(r.conflict.unwrap().lag, tail)
+      }
+    }
+  }
+  let brief = noise(2047, 77)
+  assert_eq(@lagloom.review(brief, brief, 128).unwrap().advice, "shift")
+}

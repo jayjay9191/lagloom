@@ -94,6 +94,23 @@ jobs:
           document.querySelectorAll('nav button')[14].click()
           if (!document.getElementById('message').textContent.includes('-80 点') ||
               !document.getElementById('align').disabled) throw Error('cross-window edit')
+          // B was decoded from 32 kHz into the example's 48 kHz clock.
+          synth(0)
+          inputRates = [48000, 32000]
+          analyze()
+          let saved
+          download = data => { saved = JSON.parse(data) }
+          document.getElementById('save').click()
+          if (saved.shift_b_samples !== -576 || !document.getElementById('message').textContent.includes('576 点'))
+            throw Error('B movement must use its original clock')
+          b = a.slice(0, 8192).map((_, i) => a[i - (i < 6144 ? 100 : -80)] || 0)
+          a = a.slice(0, 8192)
+          for (let i=0; i<6144; i++) { a[i]*=8; b[i]*=8 }
+          analyze()
+          document.getElementById('save').click()
+          if (saved.advice !== 'window_conflict' || 'shift_b_samples' in saved ||
+              !document.getElementById('message').textContent.includes('-80 点') ||
+              !document.getElementById('align').disabled) throw Error('short clip with a conflicting edit')
           // Odd-length metadata chunk followed by fmt. The data body is omitted here.
           const header = new Uint8Array(46)
           header.set([82,73,70,70,38,0,0,0,87,65,86,69,74,85,78,75,1])

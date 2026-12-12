@@ -1,7 +1,7 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LagLoom · 双轨同步工作台</title>
 <style>[hidden]{display:none!important}:root{--bg:#0c171e;--panel:#13242e;--ink:#eef6fb;--muted:#a1b8c6;--accent:#7ae8c6;--line:#304652;--warn:#ffb480}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Segoe UI","Microsoft YaHei",sans-serif}main{width:min(1020px,92%);margin:auto;padding:28px 0}header,.line,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{border-bottom:1px solid var(--line);padding-bottom:19px}header b{font-size:21px;letter-spacing:-.5px}header b:before{content:"";display:inline-block;width:16px;height:16px;background:var(--accent);border-radius:10px 0 10px 0;vertical-align:baseline;margin-right:9px}small,footer,p{color:var(--muted)}small,footer{font-size:13px}h1{font-size:clamp(28px,4vw,46px);line-height:1.2;letter-spacing:-1.5px;margin:30px 0 9px}p{margin:0 0 22px}nav{justify-content:flex-start;gap:8px;margin-bottom:16px}button,input,textarea,label{font:inherit;color:inherit}button,.file{font-size:14px;font-weight:600;border-radius:8px;padding:8px 15px;background:transparent;border:1px solid var(--line);cursor:pointer}button:hover,.file:hover,button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}button.solid{background:var(--accent);border-color:var(--accent);color:var(--bg)}button:disabled{opacity:.5;cursor:default}section{padding:22px;background:var(--panel);border:1px solid var(--line);border-radius:16px;margin-bottom:16px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.metric{font-size:clamp(24px,3.3vw,38px);line-height:1.3;font-weight:700;color:var(--accent);overflow-wrap:anywhere}footer{margin:22px 0 0}#error{color:var(--warn)}:focus-visible{outline:3px solid var(--accent);outline-offset:3px}@media(max-width:640px){.grid{grid-template-columns:1fr;gap:0}main{padding:16px 0}section{padding:14px}header small{font-size:11px}button,.file{padding:8px 10px}}
 svg{width:100%;display:block;margin:12px 0;background:repeating-linear-gradient(90deg,#293a43 0 1px,transparent 1px 10%)}input{accent-color:var(--accent)}input[type=range]{vertical-align:middle;width:clamp(100px,21vw,250px)}#m{color:var(--warn)}#review{white-space:pre-line;line-height:1.65;font-size:14px;color:var(--muted)}#metrics{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}#metrics strong{display:block;font-size:21px}#file{width:1px;height:1px;position:absolute;opacity:0}.file:focus-within{outline:2px solid var(--accent)}.tag{font-size:14px;font-weight:600}#message{margin:8px 0 0}#title{color:var(--accent)}#source{overflow-wrap:anywhere}#delay{display:inline-block;width:75px;text-align:right}
-#spans{border-top:1px solid var(--line);padding-top:12px;margin:12px 0}#spans strong{color:var(--accent)}#spans .line{font-variant-numeric:tabular-nums;justify-content:flex-start;gap:0 16px;font-size:14px;padding-top:6px}#spans .line span:nth-child(2){color:var(--warn)}#spans .line button{font-size:13px;padding:4px 10px}#spans output{color:var(--accent)}#spans .line{row-gap:6px;margin-top:4px}.timeline{position:relative;margin:12px 0 6px;height:6px;background:var(--line);border-radius:4px}.timeline span{position:absolute;height:100%;background:var(--accent);border-radius:4px}</style><main><header><b>LagLoom</b><small>MOONBIT　/　AUDIO LAB　　v0.13.0</small></header>
+#spans{border-top:1px solid var(--line);padding-top:12px;margin:12px 0}#spans strong{color:var(--accent)}#spans .line{font-variant-numeric:tabular-nums;justify-content:flex-start;gap:0 16px;font-size:14px;padding-top:6px}#spans .line span:nth-child(2){color:var(--warn)}#spans .line button{font-size:13px;padding:4px 10px}#spans output{color:var(--accent)}#spans .line{row-gap:6px;margin-top:4px}.timeline{position:relative;margin:12px 0 6px;height:6px;background:var(--line);border-radius:4px}.timeline span{position:absolute;height:100%;background:var(--accent);border-radius:4px}</style><main><header><b>LagLoom</b><small>MOONBIT　/　AUDIO LAB　　v0.14.0</small></header>
 <h1>两条音轨，相差多少毫秒？</h1><p>用波形测量时间差、辨别反相，遇到重复节奏时提示复核。音频只在本机处理。</p>
 <nav><button>双轨录制</button><button>反相录音</button><button>循环纯音</button><button>无关录音</button><button>时钟漂移</button><button>掉音与错剪</button><button>大偏移与漂移</button><button>渐弱重复</button><button>超范围串音</button><button>长短轨定位</button><button>零漂移边界</button><button>固定延迟胜出</button><button>漂移方向冲突</button><button>片头与正文错位</button><button>跨窗错剪</button><label class="file">导入两段 WAV ↑<input type="file" id="file" multiple accept=".wav,audio/wav"></label></nav>
 <section><div class="line"><span id="source" class="tag">合成信号</span><label id="slider">注入延迟 <input type="range" id="shift" min="-1800" max="1800" step="12" value="864"><output id="delay"></output></label></div>
@@ -11,13 +11,13 @@ svg{width:100%;display:block;margin:12px 0;background:repeating-linear-gradient(
 <p id="message"></p><button id="expand" hidden style="margin-bottom:16px"></button><div id="metrics" class="line"></div></section>
 <section id="driftPanel" hidden><div class="line"><strong>分段漂移估计</strong><small>窗口 2,048 点 · 每窗搜索残差 ±256 点</small></div>
 <div id="drift" aria-live="polite"></div><div id="review"></div><div id="spans"></div><small>正值表示 B 逐渐落后。静音、低可信度或超出搜索范围的窗口可能使拟合失败。</small></section>
-<div id="error" role="alert"></div><footer><span id="rate">48 kHz</span> · 导入后取首声道前 2 秒，默认搜索 ±0.5 秒以内。<span>GCC-PHAT　/　0.13.0</span></footer></main>
+<div id="error" role="alert"></div><footer><span id="rate">48 kHz</span> · 导入后取首声道前 2 秒，默认搜索 ±0.5 秒以内。<span>GCC-PHAT　/　0.14.0</span></footer></main>
 <script>const $ = id => document.getElementById(id);
 const api = (()=>{const exports={}; /* CORE */
 return exports})();
 function mark(i){document.querySelectorAll('nav button').forEach((b,j)=>b.setAttribute('aria-pressed',j===i))}
 function download(data, name){const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)}
-let a,b,mode=0,r,limit,version=0,rate=48000,decoded=null
+let a,b,mode=0,r,limit,version=0,rate=48000,decoded=null,inputRates=null
 function draw(arr,id,center,shift){
   const length=Math.max(a.length,b.length)
   let path=''
@@ -32,16 +32,24 @@ function draw(arr,id,center,shift){
 function plot(){draw(a,'x',44,0);draw(b,'y',136,$('align').checked&&r?r.lag:0)}
 function radius(){return Math.max(a.length,b.length)-Math.ceil(Math.min(a.length,b.length)/2)}
 function analyze(){
-  $('rate').textContent=(rate/1000)+' kHz'
+  $('rate').textContent='分析采样率 '+(rate/1000)+' kHz'
   const review=JSON.parse(api.review(JSON.stringify({a,b,limit})))
   r=review?.result
   const {advice,baseline,windows:available}=review??{}
   const fit=review?.trend
+  // The decoder may have resampled B. Positive movement means right.
+  const bRate=inputRates?.[1]??rate
+  const move=advice==='shift'?-r.lag*bRate/rate:null
   $('expand').disabled=false
   $('align').checked=false;$('align').disabled=advice!=='shift';$('save').disabled=!r
   $('metrics').replaceChildren()
   $('result').textContent=!r?'信号不足':!r.reliable?'需要人工复核':r.lag===0?'整数偏移为零':'B 轨'+(r.lag>0?'滞后 ':'提前 ')+(Math.abs(r.lag)*1000/rate).toFixed(3)+' ms'
-  $('message').textContent=!r?'请选择非静音片段。':!r.reliable?'峰值不够突出、匹配过弱或存在其他相似位置。暂不建议移动音轨。':(r.rho<0?'整段相关为负，可能反相。':'整段相关为正。')+(r.lag?'可将 B 轨向'+(r.lag>0?'左':'右')+'移动 '+Math.abs(r.lag)+' 个采样点。':'')
+  $('message').textContent=!r?'请选择非静音片段。':!r.reliable?'峰值不够突出、匹配过弱或存在其他相似位置。暂不建议移动音轨。':(r.rho<0?'整段相关为负，可能反相。':'整段相关为正。')
+  if(move){
+    const points=Number.isInteger(move)?Math.abs(move):'约 '+Math.abs(move).toFixed(3)
+    const unit=bRate===rate?points+' 个采样点':(Math.abs(r.lag)*1000/rate).toFixed(3)+' ms（原轨 '+bRate+' Hz，'+points+' 点）'
+    $('message').textContent+='可将 B 轨向'+(move<0?'左':'右')+'移动 '+unit+'。'
+  }
   $('expand').hidden=r?.outside_lag==null
   if(mode===8)$('source').textContent='主声滞后 320 点　/　串音位于 0 点　/　搜索 ±'+limit+' 点'
   if(!$('expand').hidden){
@@ -62,6 +70,10 @@ function analyze(){
   if(advice==='inconsistent'){
     $('result').textContent='分窗未能确认，需复核'
     $('message').textContent=available+' 个完整窗口未形成稳定拟合。请检查静音或剪辑点，分段测量。'
+  }else if(advice==='window_conflict'){
+    const c=review.conflict
+    $('result').textContent='局部偏移冲突，需复核'
+    $('message').textContent='整段候选 '+r.lag+' 点。A 轨从 '+(c.start_a/rate*1000).toFixed(2)+' ms 开始的 2048 点内，另一个候选为 '+c.lag+' 点。'+(c.reliable?'':'局部候选置信度不足，仅作复核依据。')+'请分段检查，暂不移动整轨。'
   }
   const spans=$('spans')
   spans.replaceChildren()
@@ -116,10 +128,6 @@ function analyze(){
     if(advice==='offset_conflict'){
       $('result').textContent='整段与分窗偏移冲突，需复核'
       $('message').textContent='整段候选 '+r.lag+' 点不能同时满足全部可信窗的 ±1 点容差。请在剪辑点前后分别测量。'
-    }else if(advice==='window_conflict'){
-      const c=review.conflict
-      $('result').textContent='局部偏移冲突，需复核'
-      $('message').textContent='整段候选 '+r.lag+' 点。A 轨从 '+(c.start_a/rate*1000).toFixed(2)+' ms 开始的 2048 点内，另一个候选为 '+c.lag+' 点。'+(c.reliable?'':'局部候选置信度不足，仅作复核依据。')+'请分段检查，暂不移动整轨。'
     }else if(advice==='repeat'){
       $('result').textContent='存在竞争偏移，需复核'
       $('message').textContent+=' 分窗只验证当前候选，不能排除重复录音。请选取只出现一次的片段。'
@@ -134,15 +142,15 @@ function analyze(){
       $('message').textContent='分窗估算的起始偏移为 '+fit.offset.toFixed(2)+' 点。同等或更多支持窗的直线方向一致。'
     }
   }
-  if(r&&available<5)$('message').textContent+='　重叠片段不足 5 窗，仅依据整段相关结果。'
+  if(r&&available<5)$('message').textContent+=available?'　不足 5 窗，无法估计漂移。':'　不足 1 个完整窗口，仅依据整段相关结果。'
   if(r&&a.length!==b.length)$('message').textContent+='　实际重叠 '+r.overlap+' 点。'
   $('save').disabled=!r&&!fit
-  $('save').onclick=()=>download(JSON.stringify({sample_rate:rate,samples:a.length,samples_a:a.length,samples_b:b.length,limit,...(decoded?{decoded_samples:decoded}:{}),...review},null,2),'lagloom.json')
+  $('save').onclick=()=>download(JSON.stringify({sample_rate:rate,...(inputRates?{input_rates:inputRates,...(move==null?{}:{shift_b_samples:move})}:{}),samples:a.length,samples_a:a.length,samples_b:b.length,limit,...(decoded?{decoded_samples:decoded}:{}),...review},null,2),'lagloom.json')
   plot()
 }
 let injected
 function synth(i){
-  version++;decoded=null;rate=48000;mark(i);mode=i;$('error').textContent='';$('slider').hidden=i>1
+  version++;decoded=null;inputRates=null;rate=48000;mark(i);mode=i;$('error').textContent='';$('slider').hidden=i>1
   let seed=527
   const rand=()=>((seed=seed*16807%2147483647)/2147483647-.5)*2
   const delay=Number($('shift').value);injected=delay;$('delay').textContent=(delay/48).toFixed(2)+' ms'
@@ -244,9 +252,10 @@ $('file').onchange=async e=>{
     const n=Math.min(...lengths)
     if(n<128)throw Error('片段太短。')
     rate=ctx.sampleRate
+    inputRates=[x,y]
     decoded=lengths.some(n=>n>2*rate)?lengths:null
     ;[a,b]=buffers.map(w=>Array.from(w.getChannelData(0).subarray(0,2*rate)));limit=Math.min(Math.floor(rate/2),radius())
-    mode=10;mark(-1);$('slider').hidden=true;$('source').textContent='A '+files[0].name+'　/　B '+files[1].name+(decoded?'　·　超长轨仅分析前 2 秒':'');$('error').textContent='';analyze()
+    mode=10;mark(-1);$('slider').hidden=true;$('source').textContent='A '+files[0].name+'　/　B '+files[1].name+(x!==rate||y!==rate?'　·　原轨 '+x+' / '+y+' Hz，按 '+rate+' Hz 分析':'')+(decoded?'　·　超长轨仅分析前 2 秒':'');$('error').textContent='';analyze()
   }catch(err){if(ticket===version)$('error').textContent='导入未成功，仍显示上次结果。请重新选择文件或示例后导出。'+err.message}
 }
 $('shift').oninput=()=>synth(mode);$('align').onchange=plot
