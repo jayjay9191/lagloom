@@ -570,13 +570,13 @@ test "lack of drift evidence must not hide a conflicting short tail" {
 }
 
 ///|
-test "a delay just beyond half a window is still a conflicting edit" {
+test "a complete conflicting edit can lie beyond both search radii" {
   let a = noise(16384, 116)
   for i in 0..<2048 {
     a[i] *= 5.0
   }
   for base in [100, 350] {
-    for extra in [0, 1, 1024, 1025, 2048, 4096] {
+    for extra in [0, 1, 1024, 1025, 2048, 4096, 4097, 10240] {
       let b = Array::makei(a.length(), i => {
         let j = i - base - (if i >= 12288 { extra } else { 0 })
         if j < 0 {
@@ -585,6 +585,17 @@ test "a delay just beyond half a window is still a conflicting edit" {
           a[j]
         }
       })
+      if base == 350 && extra == 10240 {
+        for gain in [1.0e-100, 1.0e100] {
+          let t = @lagloom.review(
+            a.map(v => v * gain),
+            b.map(v => v * gain),
+            6000,
+          ).unwrap()
+          assert_eq(t.advice, "window_conflict")
+          assert_eq(t.conflict.unwrap().lag, base + extra)
+        }
+      }
       for (x, y, sign) in [(a, b, 1), (b, a, -1)] {
         let r = @lagloom.review(x, y, 6000).unwrap()
         assert_eq(r.result.lag, sign * base)

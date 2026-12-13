@@ -170,6 +170,17 @@ pub fn estimate_clip(
   b : Array[Double],
   limit : Int32,
 ) -> Estimate? {
+  estimate_with_peak(a, b, limit, false).map(pair => pair.0)
+}
+
+///|
+/// Only review needs an extra hypothesis for a local edit.
+fn estimate_with_peak(
+  a : Array[Double],
+  b : Array[Double],
+  limit : Int32,
+  review_edits : Bool,
+) -> (Estimate, Int32?)? {
   let na = a.length()
   let nb = b.length()
   if na < 16 || nb < 16 || na > 262144 || nb > 262144 || limit < 0 {
@@ -389,7 +400,23 @@ pub fn estimate_clip(
     peak >= 0.12 &&
     peak > 1.5 * runner &&
     rho.abs() >= 0.6
-  Some({
+  // Reuse the linear PHAT curve before discarding it. A distant edit
+  // may cover much less than half the recording, but must fit a full
+  // inspection window. It can veto a shift, never become the estimate.
+  let mut distant = None
+  if review_edits && reliable && short >= 2048 {
+    let mut strongest = 0.0
+    for d in (2048 - na)..<=(nb - 2048) {
+      if (d - lag).abs() > 4096 {
+        let score = x[(d + n) % n].abs()
+        if score > strongest {
+          strongest = score
+          distant = Some(d)
+        }
+      }
+    }
+  }
+  let result : Estimate = {
     lag,
     fractional,
     peak,
@@ -404,7 +431,8 @@ pub fn estimate_clip(
     outside_lag,
     overlap: overlap_end(a, b, lag) - (if lag < 0 { -lag } else { 0 }),
     reliable,
-  })
+  }
+  Some((result, distant))
 }
 
 ///|
@@ -425,10 +453,17 @@ fn check_shift(
   baseline : Int32,
   lag : Int32,
   skipped : Array[Int32],
+  distant : Int32?,
 ) -> WindowConflict? {
   let first = if baseline < 0 { -baseline } else { 0 }
   let last = overlap_end(a, b, baseline) - 2048
   let expected = lag - baseline
+  // Unlike the FFT inputs, these slices still have the original gain.
+  fn strength(u : Array[Double], v : Array[Double], d : Int32) -> Double {
+    guard centered(u, u.length()) is Some(p) else { return 0.0 }
+    guard centered(v, v.length()) is Some(q) else { return 0.0 }
+    correlation(p, q, d).abs()
+  }
   fn probe(x : Int32) -> WindowConflict? {
     let y = x + baseline
     let left = a[x:x + 2048].to_owned()
@@ -437,12 +472,9 @@ fn check_shift(
     if nearby is Some(hit) && hit.reliable && hit.lag == expected {
       return None
     }
+    let aligned = strength(left, right, expected)
     if nearby is Some(other) && (other.lag - expected).abs() > 1 {
-      if other.reliable ||
-        (
-          other.rho.abs() >= 0.9999 &&
-          correlation(left, right, expected).abs() < 0.9999
-        ) {
+      if other.reliable || (other.rho.abs() >= 0.9999 && aligned < 0.9999) {
         return Some({
           start_a: x,
           lag: baseline + other.lag,
@@ -450,8 +482,27 @@ fn check_shift(
         })
       }
     }
-    if correlation(left, right, expected).abs() >= 0.6 {
+    if aligned >= 0.6 {
       return None
+    }
+    // Confirm on an entire window in either direction. A secondary
+    // peak alone could be a sidelobe or a repeated sound.
+    if distant is Some(d) {
+      for start in [x, y - d] {
+        let dest = start + d
+        if start >= 0 &&
+          dest >= 0 &&
+          start + 2048 <= a.length() &&
+          dest + 2048 <= b.length() &&
+          strength(
+            a[start:start + 2048].to_owned(),
+            b[dest:dest + 2048].to_owned(),
+            0,
+          ) >=
+          0.95 {
+          return Some({ start_a: start, lag: d, reliable: false, })
+        }
+      }
     }
     // Equal-size windows cannot test a displacement past half their size.
     // A complete copy can still be found in either track's neighborhood.
@@ -528,7 +579,9 @@ pub struct Review {
 /// Cross-check the PHAT candidate with independent 2048-sample windows.
 /// Fewer than five windows can veto a shift but cannot establish drift.
 pub fn review(a : Array[Double], b : Array[Double], limit : Int32) -> Review? {
-  guard estimate_clip(a, b, limit) is Some(result) else { return None }
+  guard estimate_with_peak(a, b, limit, true) is Some((result, distant)) else {
+    return None
+  }
   let baseline = if result.lag.abs() > 256 { result.lag } else { 0 }
   let start = if baseline < 0 { -baseline } else { 0 }
   let windows = (overlap_end(a, b, baseline) - start) / 2048
@@ -563,7 +616,7 @@ pub fn review(a : Array[Double], b : Array[Double], limit : Int32) -> Review? {
       Some(t) => t.skipped_windows
       None => Array::makei(windows, i => i)
     }
-    check_shift(a, b, baseline, result.lag, unchecked)
+    check_shift(a, b, baseline, result.lag, unchecked, distant)
   } else {
     None
   }
