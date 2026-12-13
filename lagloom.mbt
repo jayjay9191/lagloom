@@ -405,7 +405,7 @@ fn estimate_with_peak(
   // inspection window. It can veto a shift, never become the estimate.
   // A longer, noisy copy can outrank a shorter exact edit. Keep up to
   // four local maxima, then validate each on actual samples. This adds
-  // one linear scan and a bounded number of checks per suspect window.
+  // one linear scan and a bounded number of checks per window.
   let distant : Array[Int32] = []
   if review_edits && reliable && short >= 2048 {
     for d in (2048 - na)..<=(nb - 2048) {
@@ -483,7 +483,7 @@ fn check_shift(
   // across the half-stride on either side, at one fixed candidate lag.
   // Rolling moments only nominate a start. Recheck on the original
   // slices so cancellation on quiet or constant spans cannot veto a shift.
-  fn distant_match(center : Int32, d : Int32) -> Int32? {
+  fn distant_match(center : Int32, d : Int32) -> (Int32, Double)? {
     let first = if d < 0 { -d } else { 0 }
     let last = overlap_end(a, b, d) - 2048
     let lo = if center - 512 < first { first } else { center - 512 }
@@ -530,17 +530,42 @@ fn check_shift(
         }
       }
     }
-    if best >= 0 &&
-      score > 0.9 &&
-      strength(
-        a[best:best + 2048].to_owned(),
-        b[best + d:best + d + 2048].to_owned(),
-        0,
-      ) >=
-      0.95 {
-      Some(best)
+    if best < 0 || score <= 0.9 {
+      return None
+    }
+    let verified = strength(
+      a[best:best + 2048].to_owned(),
+      b[best + d:best + d + 2048].to_owned(),
+      0,
+    )
+    if verified >= 0.95 {
+      Some((best, verified))
     } else {
       None
+    }
+  }
+  // A good local match need not exclude an even stronger displaced
+  // copy. Sweep each PHAT candidate once, including trusted windows.
+  // Anchor each end in turn: either track may contain the edit.
+  fn weaker_at(x : Int32, score : Double) -> Bool {
+    let y = x + lag
+    x >= 0 &&
+    y >= 0 &&
+    x + 2048 <= a.length() &&
+    y + 2048 <= b.length() &&
+    strength(a[x:x + 2048].to_owned(), b[y:y + 2048].to_owned(), 0) <
+    0.95 * score
+  }
+  for d in distant {
+    let lo = if d < 0 { -d } else { 0 }
+    let hi = overlap_end(a, b, d) - 2048
+    for center = lo; center <= hi + 512; center = center + 1024 {
+      if distant_match(center, d) is Some(hit) {
+        let (x, score) = distant_match(hit.0, d).unwrap_or(hit)
+        if weaker_at(x, score) || weaker_at(x + d - lag, score) {
+          return Some({ start_a: x, lag: d, reliable: false, })
+        }
+      }
     }
   }
   fn probe(x : Int32) -> WindowConflict? {
@@ -563,18 +588,6 @@ fn check_shift(
     }
     if aligned >= 0.6 {
       return None
-    }
-    // Confirm on an entire window in either direction. A secondary
-    // peak alone could be a sidelobe or a repeated sound.
-    for d in distant {
-      for center in [x, y - d] {
-        if distant_match(center, d) is Some(start) {
-          // A partial copy can already pass near the edge. Center one
-          // final scan on the match before reporting the window position.
-          let refined = distant_match(start, d).unwrap_or(start)
-          return Some({ start_a: refined, lag: d, reliable: false, })
-        }
-      }
     }
     // Equal-size windows cannot test a displacement past half their size.
     // A complete copy can still be found in either track's neighborhood.

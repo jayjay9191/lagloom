@@ -673,3 +673,33 @@ test "off-grid distant edits require a complete matching window" {
     }
   }
 }
+
+///|
+test "a plausible local alignment must not mask a stronger distant copy" {
+  let mut seed = 1213
+  let src = Array::makei(32768, _ => {
+    seed = (seed * 1664525 + 1013904223) & 0x7fffffff
+    seed.to_double() / 1073741824.0 - 1.0
+  })
+  for offset in [0, 387] {
+    let a = src.copy()
+    for i in 0..<2048 {
+      a[12288 + offset + i] = 0.7 * src[3072 + offset + i] +
+        0.714 * src[12288 + offset + i]
+    }
+    let b = a.copy()
+    for i in 0..<2048 {
+      b[12288 + offset + i] = src[3072 + offset + i]
+    }
+    // An unchanged repeated passage alone must not veto a correct alignment.
+    assert_eq(@lagloom.review(b, b, 256).unwrap().advice, "shift")
+    for (x, y, sign) in [(a, b, 1), (b, a, -1)] {
+      let r = @lagloom.review(x, y, 256).unwrap()
+      assert_eq(r.result.lag, 0)
+      assert_eq(r.advice, "window_conflict")
+      let c = r.conflict.unwrap()
+      assert_eq(c.lag, sign * 9216)
+      assert_eq(c.start_a, offset + (if sign > 0 { 3072 } else { 12288 }))
+    }
+  }
+}
