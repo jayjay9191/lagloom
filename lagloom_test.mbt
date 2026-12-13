@@ -609,3 +609,36 @@ test "a complete conflicting edit can lie beyond both search radii" {
     }
   }
 }
+
+///|
+test "another PHAT peak can mask a shorter verified edit" {
+  let mut seed = 38
+  let a = Array::makei(24576, _ => {
+    seed = (seed * 1664525 + 1013904223) & 0x7fffffff
+    seed.to_double() / 1073741824.0 - 1.0
+  })
+  for edit in [false, true] {
+    let b = Array::makei(a.length(), i => {
+      if i >= 12288 && i < 16384 {
+        a[i] + a[i - 5400]
+      } else if edit && i >= 20480 && i < 22528 {
+        a[i - 9216]
+      } else {
+        a[i]
+      }
+    })
+    for (x, y, sign) in [(a, b, 1), (b, a, -1)] {
+      let t = @lagloom.review(x, y, 8000).unwrap()
+      assert_eq(t.result.lag, 0)
+      if edit {
+        assert_eq(t.advice, "window_conflict")
+        let c = t.conflict.unwrap()
+        assert_eq(c.lag, sign * 9216)
+        assert_eq(c.start_a, if sign > 0 { 11264 } else { 20480 })
+        assert_true(!c.reliable)
+      } else {
+        assert_eq(t.advice, "shift")
+      }
+    }
+  }
+}

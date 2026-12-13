@@ -174,13 +174,13 @@ pub fn estimate_clip(
 }
 
 ///|
-/// Only review needs an extra hypothesis for a local edit.
+/// Only review needs distant hypotheses for local edits.
 fn estimate_with_peak(
   a : Array[Double],
   b : Array[Double],
   limit : Int32,
   review_edits : Bool,
-) -> (Estimate, Int32?)? {
+) -> (Estimate, Array[Int32])? {
   let na = a.length()
   let nb = b.length()
   if na < 16 || nb < 16 || na > 262144 || nb > 262144 || limit < 0 {
@@ -403,16 +403,29 @@ fn estimate_with_peak(
   // Reuse the linear PHAT curve before discarding it. A distant edit
   // may cover much less than half the recording, but must fit a full
   // inspection window. It can veto a shift, never become the estimate.
-  let mut distant = None
+  // A longer, noisy copy can outrank a shorter exact edit. Keep up to
+  // four local maxima, then validate each on actual samples. This adds
+  // one linear scan and a bounded number of checks per suspect window.
+  let distant : Array[Int32] = []
   if review_edits && reliable && short >= 2048 {
-    let mut strongest = 0.0
     for d in (2048 - na)..<=(nb - 2048) {
-      if (d - lag).abs() > 4096 {
-        let score = x[(d + n) % n].abs()
-        if score > strongest {
-          strongest = score
-          distant = Some(d)
+      if (d - lag).abs() <= 4096 {
+        continue
+      }
+      let k = (d + n) % n
+      let score = x[k].abs()
+      if score <= x[(k + n - 1) % n].abs() || score < x[(k + 1) % n].abs() {
+        continue
+      }
+      let mut pos = distant.length()
+      while pos > 0 && score > x[(distant[pos - 1] + n) % n].abs() {
+        pos -= 1
+      }
+      if pos < 4 {
+        if distant.length() == 4 {
+          ignore(distant.pop())
         }
+        distant.insert(pos, d)
       }
     }
   }
@@ -453,7 +466,7 @@ fn check_shift(
   baseline : Int32,
   lag : Int32,
   skipped : Array[Int32],
-  distant : Int32?,
+  distant : Array[Int32],
 ) -> WindowConflict? {
   let first = if baseline < 0 { -baseline } else { 0 }
   let last = overlap_end(a, b, baseline) - 2048
@@ -487,7 +500,7 @@ fn check_shift(
     }
     // Confirm on an entire window in either direction. A secondary
     // peak alone could be a sidelobe or a repeated sound.
-    if distant is Some(d) {
+    for d in distant {
       for start in [x, y - d] {
         let dest = start + d
         if start >= 0 &&
