@@ -642,3 +642,34 @@ test "another PHAT peak can mask a shorter verified edit" {
     }
   }
 }
+
+///|
+test "off-grid distant edits require a complete matching window" {
+  let mut seed = 38
+  let a = Array::makei(24576, _ => {
+    seed = (seed * 1664525 + 1013904223) & 0x7fffffff
+    seed.to_double() / 1073741824.0 - 1.0
+  })
+  for (width, delay) in [(1024, 9216), (2048, 1025), (2048, 4096), (2048, 9216)] {
+    let start = if delay == 1025 { 20864 } else { 20867 }
+    let b = Array::makei(a.length(), i => {
+      if i >= start && i < start + width {
+        -2.0 * a[i - delay] + 0.35
+      } else {
+        a[i]
+      }
+    })
+    for (x, y, sign) in [(a, b, 1), (b, a, -1)] {
+      let r = @lagloom.review(x, y, 8000).unwrap()
+      assert_eq(r.result.lag, 0)
+      if width == 2048 {
+        assert_eq(r.advice, "window_conflict")
+        let c = r.conflict.unwrap()
+        assert_eq(c.lag, sign * delay)
+        assert_eq(c.start_a, if sign > 0 { start - delay } else { start })
+      } else {
+        assert_true(r.conflict is None)
+      }
+    }
+  }
+}

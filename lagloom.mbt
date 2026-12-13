@@ -409,7 +409,9 @@ fn estimate_with_peak(
   let distant : Array[Int32] = []
   if review_edits && reliable && short >= 2048 {
     for d in (2048 - na)..<=(nb - 2048) {
-      if (d - lag).abs() <= 4096 {
+      // Fixed probes cannot see a full match beyond the local search
+      // radius when the copy starts between probe positions.
+      if (d - lag).abs() <= 1024 {
         continue
       }
       let k = (d + n) % n
@@ -477,6 +479,70 @@ fn check_shift(
     guard centered(v, v.length()) is Some(q) else { return 0.0 }
     correlation(p, q, d).abs()
   }
+  // A displaced copy can straddle two probes. Slide a whole window
+  // across the half-stride on either side, at one fixed candidate lag.
+  // Rolling moments only nominate a start. Recheck on the original
+  // slices so cancellation on quiet or constant spans cannot veto a shift.
+  fn distant_match(center : Int32, d : Int32) -> Int32? {
+    let first = if d < 0 { -d } else { 0 }
+    let last = overlap_end(a, b, d) - 2048
+    let lo = if center - 512 < first { first } else { center - 512 }
+    let hi = if center + 512 > last { last } else { center + 512 }
+    if lo > hi {
+      return None
+    }
+    let n = hi - lo + 2048
+    guard centered(a[lo:lo + n].to_owned(), n) is Some(u) else { return None }
+    guard centered(b[lo + d:lo + d + n].to_owned(), n) is Some(v) else {
+      return None
+    }
+    let mut sx = 0.0
+    let mut sy = 0.0
+    let mut xx = 0.0
+    let mut yy = 0.0
+    let mut xy = 0.0
+    let mut best = -1
+    let mut score = 0.0
+    for i in 0..<n {
+      let x = u[i]
+      let y = v[i]
+      sx += x
+      sy += y
+      xx += x * x
+      yy += y * y
+      xy += x * y
+      if i >= 2048 {
+        let old_x = u[i - 2048]
+        let old_y = v[i - 2048]
+        sx -= old_x
+        sy -= old_y
+        xx -= old_x * old_x
+        yy -= old_y * old_y
+        xy -= old_x * old_y
+      }
+      if i >= 2047 {
+        let vx = xx - sx * sx / 2048.0
+        let vy = yy - sy * sy / 2048.0
+        let cov = xy - sx * sy / 2048.0
+        if vx > 0.0 && vy > 0.0 && cov * cov > score * vx * vy {
+          score = cov * cov / (vx * vy)
+          best = lo + i - 2047
+        }
+      }
+    }
+    if best >= 0 &&
+      score > 0.9 &&
+      strength(
+        a[best:best + 2048].to_owned(),
+        b[best + d:best + d + 2048].to_owned(),
+        0,
+      ) >=
+      0.95 {
+      Some(best)
+    } else {
+      None
+    }
+  }
   fn probe(x : Int32) -> WindowConflict? {
     let y = x + baseline
     let left = a[x:x + 2048].to_owned()
@@ -501,19 +567,12 @@ fn check_shift(
     // Confirm on an entire window in either direction. A secondary
     // peak alone could be a sidelobe or a repeated sound.
     for d in distant {
-      for start in [x, y - d] {
-        let dest = start + d
-        if start >= 0 &&
-          dest >= 0 &&
-          start + 2048 <= a.length() &&
-          dest + 2048 <= b.length() &&
-          strength(
-            a[start:start + 2048].to_owned(),
-            b[dest:dest + 2048].to_owned(),
-            0,
-          ) >=
-          0.95 {
-          return Some({ start_a: start, lag: d, reliable: false, })
+      for center in [x, y - d] {
+        if distant_match(center, d) is Some(start) {
+          // A partial copy can already pass near the edge. Center one
+          // final scan on the match before reporting the window position.
+          let refined = distant_match(start, d).unwrap_or(start)
+          return Some({ start_a: refined, lag: d, reliable: false, })
         }
       }
     }
