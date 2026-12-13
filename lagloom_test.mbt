@@ -568,3 +568,33 @@ test "lack of drift evidence must not hide a conflicting short tail" {
   let brief = noise(2047, 77)
   assert_eq(@lagloom.review(brief, brief, 128).unwrap().advice, "shift")
 }
+
+///|
+test "a delay just beyond half a window is still a conflicting edit" {
+  let a = noise(16384, 116)
+  for i in 0..<2048 {
+    a[i] *= 5.0
+  }
+  for base in [100, 350] {
+    for extra in [0, 1, 1024, 1025, 2048, 4096] {
+      let b = Array::makei(a.length(), i => {
+        let j = i - base - (if i >= 12288 { extra } else { 0 })
+        if j < 0 {
+          0.0
+        } else {
+          a[j]
+        }
+      })
+      for (x, y, sign) in [(a, b, 1), (b, a, -1)] {
+        let r = @lagloom.review(x, y, 6000).unwrap()
+        assert_eq(r.result.lag, sign * base)
+        if extra <= 1 {
+          assert_eq(r.advice, "shift")
+        } else {
+          assert_eq(r.advice, "window_conflict")
+          assert_eq(r.conflict.unwrap().lag, sign * (base + extra))
+        }
+      }
+    }
+  }
+}

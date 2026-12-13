@@ -433,22 +433,62 @@ fn check_shift(
     let y = x + baseline
     let left = a[x:x + 2048].to_owned()
     let right = b[y:y + 2048].to_owned()
-    guard estimate(left, right, 1024) is Some(other) &&
-      (other.lag - expected).abs() > 1 else {
+    let nearby = estimate(left, right, 1024)
+    if nearby is Some(hit) && hit.reliable && hit.lag == expected {
       return None
     }
-    // A near-perfect competing copy can veto the global candidate even
-    // when a secondary peak prevents us from recommending the copy.
-    if other.reliable ||
-      (
-        other.rho.abs() >= 0.9999 &&
-        correlation(left, right, expected).abs() < 0.9999
-      ) {
-      return Some({
-        start_a: x,
-        lag: baseline + other.lag,
-        reliable: other.reliable,
-      })
+    if nearby is Some(other) && (other.lag - expected).abs() > 1 {
+      if other.reliable ||
+        (
+          other.rho.abs() >= 0.9999 &&
+          correlation(left, right, expected).abs() < 0.9999
+        ) {
+        return Some({
+          start_a: x,
+          lag: baseline + other.lag,
+          reliable: other.reliable,
+        })
+      }
+    }
+    if correlation(left, right, expected).abs() >= 0.6 {
+      return None
+    }
+    // Equal-size windows cannot test a displacement past half their size.
+    // A complete copy can still be found in either track's neighborhood.
+    // Require a strong full-window match before vetoing a global shift.
+    for
+      (clip, track, center, reverse) in [
+        (left, b, x + lag, false),
+        (right, a, y - lag, true),
+      ] {
+      let lo = if center < 4096 { 0 } else { center - 4096 }
+      let hi = if center + 6144 > track.length() {
+        track.length()
+      } else {
+        center + 6144
+      }
+      if hi - lo <= 2048 {
+        continue
+      }
+      if estimate_clip(clip, track[lo:hi].to_owned(), hi - lo - 1024)
+        is Some(copy) &&
+        copy.reliable &&
+        copy.overlap == 2048 &&
+        copy.rho.abs() >= 0.95 {
+        let found = lo + copy.lag
+        let d = if reverse { y - found } else { found - x }
+        if (d - lag).abs() > 1 {
+          return Some({
+            start_a: if reverse {
+              found
+            } else {
+              x
+            },
+            lag: d,
+            reliable: true,
+          })
+        }
+      }
     }
     None
   }
