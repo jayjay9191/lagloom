@@ -174,7 +174,7 @@ pub fn estimate_clip(
 }
 
 ///|
-/// Only review needs distant hypotheses for local edits.
+/// Only review needs secondary hypotheses for local edits.
 fn estimate_with_peak(
   a : Array[Double],
   b : Array[Double],
@@ -400,18 +400,15 @@ fn estimate_with_peak(
     peak >= 0.12 &&
     peak > 1.5 * runner &&
     rho.abs() >= 0.6
-  // Reuse the linear PHAT curve before discarding it. A distant edit
-  // may cover much less than half the recording, but must fit a full
-  // inspection window. It can veto a shift, never become the estimate.
-  // A longer, noisy copy can outrank a shorter exact edit. Keep up to
-  // four local maxima, then validate each on actual samples. This adds
-  // one linear scan and a bounded number of checks per window.
+  // A local FFT sees only part of a displaced window. In an echo,
+  // the unchanged alignment may still look plausible. Reserve separate
+  // slots for nearby peaks so they never evict distant edit candidates.
   let distant : Array[Int32] = []
+  let nearby : Array[Int32] = []
   if review_edits && reliable && short >= 2048 {
     for d in (2048 - na)..<=(nb - 2048) {
-      // Fixed probes cannot see a full match beyond the local search
-      // radius when the copy starts between probe positions.
-      if (d - lag).abs() <= 1024 {
+      let distance = (d - lag).abs()
+      if distance <= 1 {
         continue
       }
       let k = (d + n) % n
@@ -419,15 +416,20 @@ fn estimate_with_peak(
       if score <= x[(k + n - 1) % n].abs() || score < x[(k + 1) % n].abs() {
         continue
       }
-      let mut pos = distant.length()
-      while pos > 0 && score > x[(distant[pos - 1] + n) % n].abs() {
+      let (peaks, capacity) = if distance <= 1024 {
+        (nearby, 2)
+      } else {
+        (distant, 4)
+      }
+      let mut pos = peaks.length()
+      while pos > 0 && score > x[(peaks[pos - 1] + n) % n].abs() {
         pos -= 1
       }
-      if pos < 4 {
-        if distant.length() == 4 {
-          ignore(distant.pop())
+      if pos < capacity {
+        if peaks.length() == capacity {
+          ignore(peaks.pop())
         }
-        distant.insert(pos, d)
+        peaks.insert(pos, d)
       }
     }
   }
@@ -447,7 +449,7 @@ fn estimate_with_peak(
     overlap: overlap_end(a, b, lag) - (if lag < 0 { -lag } else { 0 }),
     reliable,
   }
-  Some((result, distant))
+  Some((result, distant + nearby))
 }
 
 ///|
@@ -468,7 +470,7 @@ fn check_shift(
   baseline : Int32,
   lag : Int32,
   skipped : Array[Int32],
-  distant : Array[Int32],
+  candidates : Array[Int32],
 ) -> WindowConflict? {
   let first = if baseline < 0 { -baseline } else { 0 }
   let last = overlap_end(a, b, baseline) - 2048
@@ -483,7 +485,7 @@ fn check_shift(
   // across the half-stride on either side, at one fixed candidate lag.
   // Rolling moments only nominate a start. Recheck on the original
   // slices so cancellation on quiet or constant spans cannot veto a shift.
-  fn distant_match(center : Int32, d : Int32) -> (Int32, Double)? {
+  fn sliding_match(center : Int32, d : Int32) -> (Int32, Double)? {
     let first = if d < 0 { -d } else { 0 }
     let last = overlap_end(a, b, d) - 2048
     let lo = if center - 512 < first { first } else { center - 512 }
@@ -556,12 +558,12 @@ fn check_shift(
     strength(a[x:x + 2048].to_owned(), b[y:y + 2048].to_owned(), 0) <
     0.95 * score
   }
-  for d in distant {
+  for d in candidates {
     let lo = if d < 0 { -d } else { 0 }
     let hi = overlap_end(a, b, d) - 2048
     for center = lo; center <= hi + 512; center = center + 1024 {
-      if distant_match(center, d) is Some(hit) {
-        let (x, score) = distant_match(hit.0, d).unwrap_or(hit)
+      if sliding_match(center, d) is Some(hit) {
+        let (x, score) = sliding_match(hit.0, d).unwrap_or(hit)
         if weaker_at(x, score) || weaker_at(x + d - lag, score) {
           return Some({ start_a: x, lag: d, reliable: false, })
         }
@@ -664,7 +666,7 @@ pub struct Review {
 /// Cross-check the PHAT candidate with independent 2048-sample windows.
 /// Fewer than five windows can veto a shift but cannot establish drift.
 pub fn review(a : Array[Double], b : Array[Double], limit : Int32) -> Review? {
-  guard estimate_with_peak(a, b, limit, true) is Some((result, distant)) else {
+  guard estimate_with_peak(a, b, limit, true) is Some((result, candidates)) else {
     return None
   }
   let baseline = if result.lag.abs() > 256 { result.lag } else { 0 }
@@ -701,7 +703,7 @@ pub fn review(a : Array[Double], b : Array[Double], limit : Int32) -> Review? {
       Some(t) => t.skipped_windows
       None => Array::makei(windows, i => i)
     }
-    check_shift(a, b, baseline, result.lag, unchecked, distant)
+    check_shift(a, b, baseline, result.lag, unchecked, candidates)
   } else {
     None
   }

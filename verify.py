@@ -141,7 +141,7 @@ ok = json.dumps(dict(a=reference, b=reference,limit=32))
 uncertain = json.dumps(cases[0])
 for rows,code in [([ok],0),([uncertain,ok],1),(["{}",uncertain],2),([uncertain,"{}"],2),([],2),
                   (["\ufeff"+ok],0),([ok,"\u00a0","\u2028"],2)]:
-    p=subprocess.run(["node","cli.cjs","--check"],input="\n".join(rows),text=True,capture_output=True)
+    p=subprocess.run(["node","cli.cjs","--check"],input="\n".join(rows),encoding="utf-8",capture_output=True)
     assert p.returncode==code and len(p.stdout.splitlines())==len(rows),(p,code)
 for window in ["0x400","1e3","16.0"]:
     p=subprocess.run(["node","cli.cjs","--drift",window],input=ok,text=True,capture_output=True)

@@ -703,3 +703,30 @@ test "a plausible local alignment must not mask a stronger distant copy" {
     }
   }
 }
+
+///|
+test "short echo masks an off-grid replacement in either direction" {
+  let mut seed = 1215
+  let a = Array::makei(16384, _ => {
+    seed = (seed * 1664525 + 1013904223) & 0x7fffffff
+    seed.to_double() / 1073741824.0 - 1.0
+  })
+  let delay = 1024
+  for i in delay..<a.length() {
+    a[i] += 0.76 * a[i - delay]
+  }
+  let b = a.copy()
+  let start = 8704
+  for i in start..<(start + 2048) {
+    b[i] = a[i - delay]
+  }
+  assert_eq(@lagloom.review(a, a, 256).unwrap().advice, "shift")
+  for (x, y, sign) in [(a, b, 1), (b, a, -1)] {
+    let r = @lagloom.review(x, y, 256).unwrap()
+    assert_eq(r.result.lag, 0)
+    assert_eq(r.advice, "window_conflict")
+    let c = r.conflict.unwrap()
+    assert_eq(c.lag, sign * delay)
+    assert_eq(c.start_a, if sign > 0 { start - delay } else { start })
+  }
+}
