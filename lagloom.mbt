@@ -502,8 +502,26 @@ fn dense_candidates(
   starts : Array[Int32],
 ) -> Array[(Int32, Int32)] {
   let pairs = []
-  fn scan(starts : Array[Int32], stride : Int32) -> Array[Int32] {
+  fn scan(starts : Array[Int32], stride : Int32, steps : Bool) -> Array[Int32] {
     let width = 2048 - stride
+    fn feature(x : Array[Double], i : Int32) -> Int32 {
+      if steps {
+        // Compare adjacent step magnitudes. This survives gain and polarity
+        // changes even when the local rank repeats for a whole ramp.
+        slope((x[i + 1] - x[i]).abs(), (x[i + 2] - x[i + 1]).abs())
+      } else if stride == 16 {
+        // Signed rank among the preceding 16 samples distinguishes
+        // recurring phases even when adjacent step sizes repeat.
+        // Inversion negates the rank, including when samples tie.
+        let mut rank = 0
+        for j in i..<(i + stride) {
+          rank += slope(x[j], x[i + stride])
+        }
+        rank
+      } else {
+        slope(x[i], x[i + stride])
+      }
+    }
     let base = 65599
     let mut power = 1
     for _ in 0..<width {
@@ -514,16 +532,16 @@ fn dense_candidates(
     for start in starts {
       let mut hash = 0
       for i in start..<(start + width) {
-        hash = hash * base + slope(source[i], source[i + stride])
+        hash = hash * base + feature(source, i)
       }
       keys.push(hash.abs())
       buckets[hash.abs()] = []
     }
     let mut hash = 0
     for i in 0..<(target.length() - stride) {
-      hash = hash * base + slope(target[i], target[i + stride])
+      hash = hash * base + feature(target, i)
       if i >= width {
-        hash -= power * slope(target[i - width], target[i - width + stride])
+        hash -= power * feature(target, i - width)
       }
       if i >= width - 1 &&
         buckets.get(hash.abs()) is Some(bucket) &&
@@ -545,10 +563,16 @@ fn dense_candidates(
   }
   // Alternating signals can share every adjacent slope while differing
   // in their envelope. Keep the original candidates and compare samples
-  // two apart only for full buckets. Both hashes span exactly 2048 samples.
-  let repeated = scan(starts, 1)
+  // two apart only for full buckets. All hashes span exactly 2048 samples.
+  let repeated = scan(starts, 1, false)
   if !repeated.is_empty() {
-    ignore(scan(repeated, 2))
+    let periodic = scan(repeated, 2, false)
+    if !periodic.is_empty() {
+      let ramps = scan(periodic, 16, false)
+      if !ramps.is_empty() {
+        ignore(scan(ramps, 2, true))
+      }
+    }
   }
   pairs
 }
@@ -649,14 +673,48 @@ fn check_shift(
     strength(a[x:x + 2048].to_owned(), b[y:y + 2048].to_owned(), 0) <
     0.95 * score
   }
+  let mut fallback : WindowConflict? = None
+  let mut best_score = 0.0
   for d in candidates {
     let lo = if d < 0 { -d } else { 0 }
     let hi = overlap_end(a, b, d) - 2048
     for center = lo; center <= hi + 512; center = center + 1024 {
       if sliding_match(center, d) is Some(hit) {
         let (x, score) = sliding_match(hit.0, d).unwrap_or(hit)
-        if weaker_at(x, score) || weaker_at(x + d - lag, score) {
-          return Some({ start_a: x, lag: d, reliable: false, })
+        let other = x + d - lag
+        let weak_a = weaker_at(x, score)
+        let weak_b = weaker_at(other, score)
+        if weak_a || weak_b {
+          // An unchanged periodic passage can correlate with itself across
+          // a dropout. Check whether the same displacement was already
+          // equally strong within the track containing the weak anchor.
+          if score < 0.9999 && weak_a != weak_b {
+            let track = if weak_a { a } else { b }
+            let offset = if weak_a { 0 } else { lag }
+            let u = x + offset
+            let v = other + offset
+            if u >= 0 &&
+              v >= 0 &&
+              u + 2048 <= track.length() &&
+              v + 2048 <= track.length() &&
+              strength(
+                track[u:u + 2048].to_owned(),
+                track[v:v + 2048].to_owned(),
+                0,
+              ) >=
+              score - 0.0000000001 {
+              continue
+            }
+          }
+          // Defer weaker PHAT matches until the quiet-window search
+          // has had a chance to locate an exact displaced copy.
+          if score >= 0.9999 {
+            return Some({ start_a: x, lag: d, reliable: false, })
+          }
+          if score > best_score {
+            best_score = score
+            fallback = Some({ start_a: x, lag: d, reliable: false, })
+          }
         }
       }
     }
@@ -947,7 +1005,7 @@ fn check_shift(
       }
     }
   }
-  None
+  fallback
 }
 
 ///|

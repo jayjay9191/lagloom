@@ -368,3 +368,32 @@ for i, result in enumerate(map(json.loads, job.stdout.splitlines())):
     else:
         assert result["advice"] == "shift", result
 print("PASS 3 alternating splices and 3 in-place controls")
+
+# A later attenuation must not turn earlier cycles into displaced edits.
+rows = []
+for seed in [1, 2, 7, 9, 18]:
+    period = seed + 15
+    rng = random.Random(seed)
+    a = [rng.randrange(-30000, 30001) for _ in range(32768)]
+    for x, size in [(0, 3190), (4608, 2048)]:
+        for i in range(size):
+            a[x+i] = ((i % period + 0.85*rng.random()) / period - 0.5)*56000
+    b = a.copy()
+    for x in [2560, 6656, 10752]:
+        b[x:x+2048] = [0.01*rng.randrange(-30000, 30001) for _ in range(2048)]
+    for delay in [0, 20480]:
+        y = b.copy()
+        y[25088:27136] = [-0.01*t for t in a[25088-delay:27136-delay]]
+        rows.extend([dict(a=a, b=y, limit=256), dict(a=y, b=a, limit=256)])
+job = subprocess.run(["node", "cli.cjs", "--review"], text=True, capture_output=True,
+                     input="".join(json.dumps(x)+"\n" for x in rows))
+assert job.returncode == 1 and len(job.stdout.splitlines()) == len(rows)
+for i, report in enumerate(map(json.loads, job.stdout.splitlines())):
+    if i % 4 >= 2:
+        assert report["advice"] == "window_conflict", report
+        hit = report["conflict"]
+        assert hit["start_a"] == (25088 if i%2 else 4608), hit
+        assert hit["lag"] == (-20480 if i%2 else 20480), hit
+    else:
+        assert report["advice"] == "shift", report
+print("PASS 20 periodic alias, dropout and shifted-copy checks")

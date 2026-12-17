@@ -874,34 +874,43 @@ test "dense anchor collisions do not evict a late inverted replacement" {
 
 ///|
 test "alternating decoys saturate full slope hashes before the real splice" {
-  let mut seed = 5
-  fn sample() -> Double {
-    seed = (seed * 1664525 + 1013904223) & 0x7fffffff
-    seed.to_double() / 2147483648.0
-  }
-  let a = Array::makei(32768, _ => sample() * 2.0 - 1.0)
-  for (x, size) in [(0, 2220), (4608, 2048)] {
-    for i in 0..<size {
-      a[x + i] = (if i % 2 == 0 { 1.0 } else { -1.0 }) * (0.001 + sample())
+  for period in [2, 3, 4, 5, -3] {
+    let mut seed = 5
+    fn sample() -> Double {
+      seed = (seed * 1664525 + 1013904223) & 0x7fffffff
+      seed.to_double() / 2147483648.0
     }
-  }
-  let b = a.copy()
-  for x in [2560, 6656, 10752] {
-    for i in x..<(x + 2048) {
-      b[i] = 0.01 * (sample() * 2.0 - 1.0)
+    let a = Array::makei(32768, _ => sample() * 2.0 - 1.0)
+    for (x, size) in [(0, 2220), (4608, 2048)] {
+      for i in 0..<size {
+        a[x + i] = if period == 2 {
+          (if i % 2 == 0 { 1.0 } else { -1.0 }) * (0.001 + sample())
+        } else if period == -3 {
+          [-0.8, -0.25, 0.8][i % 3] + 0.15 * sample()
+        } else {
+          ((i % period).to_double() + 0.85 * sample()) / period.to_double() -
+          0.5
+        }
+      }
     }
-  }
-  for delay in [0, 20480] {
-    for i in 25088..<27136 {
-      b[i] = -0.01 * a[i - delay]
+    let b = a.copy()
+    for x in [2560, 6656, 10752] {
+      for i in x..<(x + 2048) {
+        b[i] = 0.01 * (sample() * 2.0 - 1.0)
+      }
     }
-    for (u, v, sign) in [(a, b, 1), (b, a, -1)] {
-      let r = @lagloom.review(u, v, 256).unwrap()
-      if delay == 0 {
-        assert_eq(r.advice, "shift")
-      } else {
-        assert_eq(r.advice, "window_conflict")
-        assert_eq(r.conflict.unwrap().lag, sign * delay)
+    for delay in [0, 20480] {
+      for i in 25088..<27136 {
+        b[i] = -0.01 * a[i - delay]
+      }
+      for (u, v, sign) in [(a, b, 1), (b, a, -1)] {
+        let r = @lagloom.review(u, v, 256).unwrap()
+        if delay == 0 {
+          assert_eq(r.advice, "shift")
+        } else {
+          assert_eq(r.advice, "window_conflict")
+          assert_eq(r.conflict.unwrap().lag, sign * delay)
+        }
       }
     }
   }

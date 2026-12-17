@@ -92,3 +92,27 @@ test "quickstart challenge the initial inlier choice" {
   assert_eq(fit.direction, "static_possible")
 }
 ```
+
+## 独立录音中的错位片段
+
+将一段录音反相、降低音量后插入另一处。先检查整轨平移建议，再将两轨样点坐标分别交给剪辑软件。发生冲突时保留原文件，不执行整轨平移。
+
+```mbt check
+///|
+test "quickstart locate an inverted replacement on both timelines" {
+  let mut seed = 31
+  let a = Array::makei(32768, _ => {
+    seed = (seed * 1664525 + 1013904223) & 0x7fffffff
+    seed.to_double() / 1073741824.0 - 1.0
+  })
+  let b = a.copy()
+  for i in 0..<2048 {
+    b[25088 + i] = -0.01 * a[4608 + i]
+  }
+  let r = @lagloom.review(a, b, 256).unwrap()
+  assert_eq(r.advice, "window_conflict")
+  let c = r.conflict.unwrap()
+  assert_eq(c.start_a, 4608)
+  assert_eq(c.start_a + c.lag, 25088)
+}
+```
