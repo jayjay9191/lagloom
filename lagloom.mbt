@@ -481,6 +481,63 @@ fn polarity_key(word : Int32) -> Int32 {
 }
 
 ///|
+// A signed slope makes a polarity flip negate the entire rolling
+// polynomial. Int32 arithmetic intentionally wraps modulo 2^32.
+fn slope(x : Double, y : Double) -> Int32 {
+  if x < y {
+    1
+  } else if x > y {
+    -1
+  } else {
+    0
+  }
+}
+
+///|
+// Index only saturated queries. Each new target position costs one
+// incoming and one outgoing comparison, even on long periodic tracks.
+fn dense_candidates(
+  source : Array[Double],
+  target : Array[Double],
+  starts : Array[Int32],
+) -> Array[(Int32, Int32)] {
+  let base = 65599
+  let mut power = 1
+  for _ in 0..<2047 {
+    power *= base
+  }
+  let keys = []
+  let buckets : Map[Int32, Array[Int32]] = Map([])
+  for start in starts {
+    let mut hash = 0
+    for i in start..<(start + 2047) {
+      hash = hash * base + slope(source[i], source[i + 1])
+    }
+    keys.push(hash.abs())
+    buckets[hash.abs()] = []
+  }
+  let mut hash = 0
+  for i in 0..<(target.length() - 1) {
+    hash = hash * base + slope(target[i], target[i + 1])
+    if i >= 2047 {
+      hash -= power * slope(target[i - 2047], target[i - 2046])
+    }
+    if i >= 2046 &&
+      buckets.get(hash.abs()) is Some(bucket) &&
+      bucket.length() < 16 {
+      bucket.push(i - 2046)
+    }
+  }
+  let pairs = []
+  for j, start in starts {
+    for found in buckets[keys[j]] {
+      pairs.push((start, found))
+    }
+  }
+  pairs
+}
+
+///|
 /// Extra windows may veto a translation, never increase trend support.
 fn check_shift(
   a : Array[Double],
@@ -811,11 +868,17 @@ fn check_shift(
         bucket.push(i - 13)
       }
     }
+    let saturated = []
     for j, start in starts {
+      let mut full = false
       let clip = source[start:start + 2048].to_owned()
       let checked : Map[Int32, Bool] = Map([])
       for k, off in offsets {
-        for anchor in hits[keys[j * offsets.length() + k]] {
+        let bucket = hits[keys[j * offsets.length() + k]]
+        if bucket.length() == 32 {
+          full = true
+        }
+        for anchor in bucket {
           let found = anchor - off
           if found < 0 ||
             found + 2048 > target.length() ||
@@ -837,6 +900,33 @@ fn check_shift(
               reliable: false,
             })
           }
+        }
+      }
+      if full {
+        saturated.push(start)
+      }
+    }
+    if !saturated.is_empty() {
+      for (start, found) in dense_candidates(source, target, saturated) {
+        let d = if reverse { start - found } else { found - start }
+        // Fingerprints only nominate candidates. Validate original
+        // samples and never claim a unique location from a hash.
+        if (d - lag).abs() > 4096 &&
+          strength(
+            source[start:start + 2048].to_owned(),
+            target[found:found + 2048].to_owned(),
+            0,
+          ) >=
+          0.9999 {
+          return Some({
+            start_a: if reverse {
+              found
+            } else {
+              start
+            },
+            lag: d,
+            reliable: false,
+          })
         }
       }
     }
