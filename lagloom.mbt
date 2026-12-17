@@ -642,6 +642,54 @@ fn check_shift(
       return Some(c)
     }
   }
+  // Loud edges can hide a quiet splice from both neighboring probes.
+  // Slide the energy of a full window between grid points. A trough
+  // nominates a start only; probe still has to find a displaced match.
+  fn trough(track : Array[Double], lo : Int32, span : Int32) -> Int32? {
+    let mut scale = 0.0
+    for i in lo..<(lo + span + 2048) {
+      if track[i].abs() > scale {
+        scale = track[i].abs()
+      }
+    }
+    if scale == 0.0 {
+      return None
+    }
+    fn power(i : Int32) -> Double {
+      let v = track[lo + i] / scale
+      v * v
+    }
+    let mut energy = 0.0
+    for i in 0..<2048 {
+      energy += power(i)
+    }
+    let left = energy
+    let mut low = left
+    let mut offset = 0
+    for i in 0..<span {
+      energy += power(i + 2048) - power(i)
+      if energy < low {
+        low = energy
+        offset = i + 1
+      }
+    }
+    if offset > 0 && offset < span && low < 0.05 * left && low < 0.05 * energy {
+      Some(offset)
+    } else {
+      None
+    }
+  }
+  for x = first; x < last; x = x + 1024 {
+    let span = if last - x < 1024 { last - x } else { 1024 }
+    let left = trough(a, x, span)
+    if left is Some(t) && probe(x + t) is Some(c) {
+      return Some(c)
+    }
+    let right = trough(b, x + baseline, span)
+    if right != left && right is Some(t) && probe(x + t) is Some(c) {
+      return Some(c)
+    }
+  }
   if (last - first) % 1024 != 0 {
     probe(last)
   } else {
