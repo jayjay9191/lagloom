@@ -340,3 +340,31 @@ for r,(normal,other,cut) in zip(rows,expected):
         assert c["lag"]==other and abs(c["start_a"]-cut)<1024,c
 assert any(r["advice"] == "window_conflict" for r in rows)
 print("PASS 12 split/tail edits and controls with signed coarse offsets")
+
+# 15/16/17 identical adjacent-slope windows precede the source clip.
+# The independent edit list supplies the expected position and polarity.
+import random
+rows=[]
+for seed in range(3):
+ rng=random.Random(seed)
+ a=[rng.randrange(-30000,30001) for _ in range(32768)]
+ for x,size in [(0,2062+seed),(4608,2048)]:
+  for i in range(size):a[x+i]=(-1)**i*rng.randrange(5,30000)
+ b=a.copy()
+ for x in [2560,6656,10752]:
+  b[x:x+2048]=[.01*rng.randrange(-30000,30001) for _ in range(2048)]
+ for delay in [0,20480]:
+  y=b.copy()
+  y[25088:27136]=[-.01*t for t in a[25088-delay:27136-delay]]
+  rows.append(dict(a=a,b=y,limit=256))
+job = subprocess.run(["node", "cli.cjs", "--review"], text=True, capture_output=True,
+                     input="".join(json.dumps(x)+"\n" for x in rows))
+assert job.returncode == 1 and len(job.stdout.splitlines()) == len(rows), job.stderr
+for i, result in enumerate(map(json.loads, job.stdout.splitlines())):
+    if i % 2:
+        assert result["advice"] == "window_conflict", result
+        assert result["conflict"]["lag"] == 20480
+        assert result["conflict"]["start_a"] == 4608
+    else:
+        assert result["advice"] == "shift", result
+print("PASS 3 alternating splices and 3 in-place controls")

@@ -501,38 +501,54 @@ fn dense_candidates(
   target : Array[Double],
   starts : Array[Int32],
 ) -> Array[(Int32, Int32)] {
-  let base = 65599
-  let mut power = 1
-  for _ in 0..<2047 {
-    power *= base
-  }
-  let keys = []
-  let buckets : Map[Int32, Array[Int32]] = Map([])
-  for start in starts {
-    let mut hash = 0
-    for i in start..<(start + 2047) {
-      hash = hash * base + slope(source[i], source[i + 1])
-    }
-    keys.push(hash.abs())
-    buckets[hash.abs()] = []
-  }
-  let mut hash = 0
-  for i in 0..<(target.length() - 1) {
-    hash = hash * base + slope(target[i], target[i + 1])
-    if i >= 2047 {
-      hash -= power * slope(target[i - 2047], target[i - 2046])
-    }
-    if i >= 2046 &&
-      buckets.get(hash.abs()) is Some(bucket) &&
-      bucket.length() < 16 {
-      bucket.push(i - 2046)
-    }
-  }
   let pairs = []
-  for j, start in starts {
-    for found in buckets[keys[j]] {
-      pairs.push((start, found))
+  fn scan(starts : Array[Int32], stride : Int32) -> Array[Int32] {
+    let width = 2048 - stride
+    let base = 65599
+    let mut power = 1
+    for _ in 0..<width {
+      power *= base
     }
+    let keys = []
+    let buckets : Map[Int32, Array[Int32]] = Map([])
+    for start in starts {
+      let mut hash = 0
+      for i in start..<(start + width) {
+        hash = hash * base + slope(source[i], source[i + stride])
+      }
+      keys.push(hash.abs())
+      buckets[hash.abs()] = []
+    }
+    let mut hash = 0
+    for i in 0..<(target.length() - stride) {
+      hash = hash * base + slope(target[i], target[i + stride])
+      if i >= width {
+        hash -= power * slope(target[i - width], target[i - width + stride])
+      }
+      if i >= width - 1 &&
+        buckets.get(hash.abs()) is Some(bucket) &&
+        bucket.length() < 16 {
+        bucket.push(i - (width - 1))
+      }
+    }
+    let overflow = []
+    for j, start in starts {
+      let bucket = buckets[keys[j]]
+      if bucket.length() == 16 {
+        overflow.push(start)
+      }
+      for found in bucket {
+        pairs.push((start, found))
+      }
+    }
+    overflow
+  }
+  // Alternating signals can share every adjacent slope while differing
+  // in their envelope. Keep the original candidates and compare samples
+  // two apart only for full buckets. Both hashes span exactly 2048 samples.
+  let repeated = scan(starts, 1)
+  if !repeated.is_empty() {
+    ignore(scan(repeated, 2))
   }
   pairs
 }
