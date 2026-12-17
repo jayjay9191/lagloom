@@ -26,6 +26,21 @@ fn AlignmentSpan::interpolate(
     (center + 8).to_double() > self.b_end {
     return None
   }
+  // Normalize before multiplication: a Hann weight can approach two
+  // even when the final normalized sample fits in a finite Double.
+  let mut peak = 0.0
+  for i in (center - 7)..<(center + 9) {
+    let magnitude = b[i].abs()
+    if !magnitude.is_finite() {
+      return None
+    }
+    if magnitude > peak {
+      peak = magnitude
+    }
+  }
+  if peak == 0.0 {
+    return Some(0.0)
+  }
   let mut total = 0.0
   let mut norm = 0.0
   for i in (center - 7)..<(center + 9) {
@@ -33,10 +48,10 @@ fn AlignmentSpan::interpolate(
     let phase = distance * cutoff
     let sinc = if phase == 0.0 { 1.0 } else { @math.sin(phase) / phase }
     let weight = sinc * (1.0 + @math.cos(distance / 8.0))
-    total += weight * b[i]
+    total += weight * (b[i] / peak)
     norm += weight
   }
-  let value = total / norm
+  let value = total / norm * peak
   if value.is_finite() {
     Some(value)
   } else {

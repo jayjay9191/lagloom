@@ -54,6 +54,16 @@ for d in [-2*w,0,2*w]:
             improvements.append(1-err/static)
 print(f"PASS 3 static controls, 6 drift cases. RMSE reduction vs exact static delay: {min(improvements):.3%} to {max(improvements):.3%}.")
 
+# A large finite gain must not change the clock or cause intermediate
+# overflow when the normalized result remains representable.
+a,b = synth(0, 1)
+gain = 1.15e308
+b = b / np.max(np.abs(b))
+unit, loud = run([data(a,b), data(a,b*gain)], '--align', w, 0, start, count)
+assert np.max(np.abs(unit))*gain < np.finfo(float).max
+np.testing.assert_allclose(np.array(loud)/gain,unit,rtol=0,atol=1e-12)
+print("PASS finite high-gain alignment against unit-scale output")
+
 # Window 5 is silent. Window 8 has a loud but incorrect shift. Their centers
 # may not be bridged, even if both ends of the request are on accepted windows.
 a,b=synth(0,1)

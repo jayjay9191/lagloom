@@ -304,6 +304,13 @@ test "resample a synchronous channel, reject missing taps and preserve DC" {
   for value in samples {
     assert_true((value - 0.75).abs() < 1.0e-12)
   }
+  // A finite output can have a non-representable unnormalized sum.
+  for level in [1.0e308, -1.0e308, 1.0e-310, 0.0] {
+    let dc = Array::make(b.length(), level)
+    for v in fit.align(dc, 750, 1000).unwrap() {
+      assert_eq(v, level)
+    }
+  }
   channel[800] = 0.0 / 0.0
   assert_true(fit.align(channel, 750, 1000) is None)
   assert_true(fit.align(b, 256, 1) is None)
