@@ -4,6 +4,12 @@
 
 [![verify](https://github.com/jayjay9191/lagloom/actions/workflows/verify.yml/badge.svg)](https://github.com/jayjay9191/lagloom/actions/workflows/verify.yml)
 
+## 连续低音量片段的补充核对
+
+运行 `moon test -f 'quiet replacement after*'`。在三段无关低音量素材之后，插入一个相距 20480 点、反相且中央有一段静音的副本。交换音轨后，冲突延迟应变号。仅在原位改变增益和极性的对照不应触发时间冲突。
+
+每轨的远距离 FFT 复核仍限两次。对未得到结论的低能量窗口，程序在第 256、1017、1776 点分别记录 14 次相邻采样的升降或持平关系，合并正反极性，再按这些特征一次扫描对轨。每个特征最多保留前 32 个位置。仅在偏离整轨建议超过 4096 点、完整 2048 点的绝对相关至少为 0.9999 时，这项补查才返回 `window_conflict`。此时 `conflict.reliable=false`，坐标指向一个匹配副本，不能证明它是唯一来源。重复过多、强噪声或过短的片段仍需人工复核。
+
 ## 低音量剪辑的首尾和远距离复核
 
 运行 `moon test -f 'quiet splice*'` 可复查相距 4097 点、恰好位于探测网格、首尾及距端点 1 点的替换，测试同时交换两轨。探测区间每 512 点开始一次，覆盖最多 1024 个起点间隔。物理端点允许单侧能量对照，仍须至少一侧有实际反差。

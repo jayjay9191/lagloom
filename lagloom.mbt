@@ -463,6 +463,24 @@ pub struct WindowConflict {
 }
 
 ///|
+// Fourteen two-bit comparisons. Equal neighbors have their own code;
+// polarity reversal swaps 0 and 2 without changing ties.
+fn slope_word(word : Int32, x : Double, y : Double) -> Int32 {
+  let digit = if x < y { 0 } else if x > y { 2 } else { 1 }
+  ((word << 2) | digit) & 0x0fffffff
+}
+
+///|
+fn polarity_key(word : Int32) -> Int32 {
+  let inverted = 0x0aaaaaaa - word
+  if word < inverted {
+    word
+  } else {
+    inverted
+  }
+}
+
+///|
 /// Extra windows may veto a translation, never increase trend support.
 fn check_shift(
   a : Array[Double],
@@ -571,6 +589,8 @@ fn check_shift(
     }
   }
   // Bound extra full-track transforms even on heavily gated recordings.
+  let pending_a : Array[Int32] = []
+  let pending_b : Array[Int32] = []
   let mut wide_left = 2
   let mut wide_right = 2
   fn probe(x : Int32, search_a : Bool, search_b : Bool) -> WindowConflict? {
@@ -639,12 +659,20 @@ fn check_shift(
         continue
       }
       if reverse {
-        if !search_b || wide_right == 0 {
+        if !search_b {
+          continue
+        }
+        pending_b.push(y)
+        if wide_right == 0 {
           continue
         }
         wide_right -= 1
       } else {
-        if !search_a || wide_left == 0 {
+        if !search_a {
+          continue
+        }
+        pending_a.push(x)
+        if wide_left == 0 {
           continue
         }
         wide_left -= 1
@@ -745,11 +773,75 @@ fn check_shift(
       }
     }
   }
-  if (last - first) % 1024 != 0 {
-    probe(last, false, false)
-  } else {
-    None
+  if (last - first) % 1024 != 0 && probe(last, false, false) is Some(c) {
+    return Some(c)
   }
+  // Index unresolved clips together, including those with ambiguous
+  // PHAT peaks. One rolling pass per opposite track, no extra FFT.
+  for
+    (starts, source, target, reverse) in [
+      (pending_a, a, b, false),
+      (pending_b, b, a, true),
+    ] {
+    if starts.is_empty() {
+      continue
+    }
+    let hits : Map[Int32, Array[Int32]] = Map([])
+    // A flat center or a periodic passage can saturate one bucket.
+    // Use three separated anchors and validate original samples only.
+    let offsets = [256, 1017, 1776]
+    let keys = []
+    for start in starts {
+      for off in offsets {
+        let mut word = 0
+        for i in (start + off)..<(start + off + 14) {
+          word = slope_word(word, source[i], source[i + 1])
+        }
+        let key = polarity_key(word)
+        keys.push(key)
+        hits[key] = []
+      }
+    }
+    let mut word = 0
+    for i in 0..<(target.length() - 1) {
+      word = slope_word(word, target[i], target[i + 1])
+      if i >= 13 &&
+        hits.get(polarity_key(word)) is Some(bucket) &&
+        bucket.length() < 32 {
+        bucket.push(i - 13)
+      }
+    }
+    for j, start in starts {
+      let clip = source[start:start + 2048].to_owned()
+      let checked : Map[Int32, Bool] = Map([])
+      for k, off in offsets {
+        for anchor in hits[keys[j * offsets.length() + k]] {
+          let found = anchor - off
+          if found < 0 ||
+            found + 2048 > target.length() ||
+            checked.contains(found) {
+            continue
+          }
+          checked[found] = true
+          let d = if reverse { start - found } else { found - start }
+          if (d - lag).abs() > 4096 &&
+            strength(clip, target[found:found + 2048].to_owned(), 0) >= 0.9999 {
+            // This proves a conflicting copy, not a unique source location.
+            return Some({
+              start_a: if reverse {
+                found
+              } else {
+                start
+              },
+              lag: d,
+              reliable: false,
+            })
+          }
+        }
+      }
+    }
+  }
+  None
 }
 
 ///|
