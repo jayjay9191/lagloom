@@ -764,3 +764,34 @@ test "quiet off-grid splice needs a displaced match in either direction" {
     }
   }
 }
+
+///|
+test "quiet splice beyond local radius retains exact lag" {
+  let mut seed = 91217
+  let a = Array::makei(16384, _ => {
+    seed = (seed * 1664525 + 1013904223) & 0x7fffffff
+    seed.to_double() / 1073741824.0 - 1.0
+  })
+  for
+    (start, delay) in [
+      (8704, 4097),
+      (8704, 8704),
+      (8192, 6144),
+      (0, -8192),
+      (14336, 8192),
+      (1, -4097),
+      (14335, 4097),
+    ] {
+    let b = a.copy()
+    for i in start..<(start + 2048) {
+      b[i] = -0.01 * a[i - delay]
+    }
+    for (x, y, sign) in [(a, b, 1), (b, a, -1)] {
+      let r = @lagloom.review(x, y, 256).unwrap()
+      assert_eq(r.advice, "window_conflict")
+      let c = r.conflict.unwrap()
+      assert_eq(c.lag, sign * delay)
+      assert_eq(c.start_a, if sign > 0 { start - delay } else { start })
+    }
+  }
+}

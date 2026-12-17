@@ -570,7 +570,10 @@ fn check_shift(
       }
     }
   }
-  fn probe(x : Int32) -> WindowConflict? {
+  // Bound extra full-track transforms even on heavily gated recordings.
+  let mut wide_left = 2
+  let mut wide_right = 2
+  fn probe(x : Int32, search_a : Bool, search_b : Bool) -> WindowConflict? {
     let y = x + baseline
     let left = a[x:x + 2048].to_owned()
     let right = b[y:y + 2048].to_owned()
@@ -628,17 +631,53 @@ fn check_shift(
         }
       }
     }
+    // A quiet edit may contribute no dominant whole-track PHAT peak.
+    // Search the nominated clip in the opposite track past the local
+    // radius. Require a complete, unique match, never a partial edge.
+    for (clip, track, reverse) in [(left, b, false), (right, a, true)] {
+      if clip.all(v => v == clip[0]) {
+        continue
+      }
+      if reverse {
+        if !search_b || wide_right == 0 {
+          continue
+        }
+        wide_right -= 1
+      } else {
+        if !search_a || wide_left == 0 {
+          continue
+        }
+        wide_left -= 1
+      }
+      if estimate_clip(clip, track, track.length() - 1024) is Some(copy) &&
+        copy.reliable &&
+        copy.overlap == 2048 &&
+        copy.rho.abs() >= 0.95 {
+        let d = if reverse { y - copy.lag } else { copy.lag - x }
+        if (d - lag).abs() > 4096 {
+          return Some({
+            start_a: if reverse {
+              copy.lag
+            } else {
+              x
+            },
+            lag: d,
+            reliable: true,
+          })
+        }
+      }
+    }
     None
   }
   for i in skipped {
-    if probe(first + 2048 * i) is Some(c) {
+    if probe(first + 2048 * i, false, false) is Some(c) {
       return Some(c)
     }
   }
   // An edit split between two trusted windows can evade both. Probe
   // their midpoint and the trailing fragment without padding the signal.
   for x = first + 1024; x <= last; x = x + 2048 {
-    if probe(x) is Some(c) {
+    if probe(x, false, false) is Some(c) {
       return Some(c)
     }
   }
@@ -673,25 +712,41 @@ fn check_shift(
         offset = i + 1
       }
     }
-    if offset > 0 && offset < span && low < 0.05 * left && low < 0.05 * energy {
+    // At the physical boundary there may be no loud neighbor on one
+    // side. Still require an observed contrast on at least one side.
+    let from_left = low < 0.05 * left
+    let from_right = low < 0.05 * energy
+    if (from_left || from_right) &&
+      (from_left || lo == 0) &&
+      (from_right || lo + span + 2048 == track.length()) {
       Some(offset)
     } else {
       None
     }
   }
-  for x = first; x < last; x = x + 1024 {
+  // Overlap the search intervals so a splice exactly on a grid point
+  // can also be an interior minimum.
+  let mut previous_a = -1
+  let mut previous_b = -1
+  for x = first; x < last; x = x + 512 {
     let span = if last - x < 1024 { last - x } else { 1024 }
     let left = trough(a, x, span)
-    if left is Some(t) && probe(x + t) is Some(c) {
-      return Some(c)
-    }
     let right = trough(b, x + baseline, span)
-    if right != left && right is Some(t) && probe(x + t) is Some(c) {
-      return Some(c)
+    if left is Some(t) && x + t != previous_a {
+      previous_a = x + t
+      if probe(x + t, true, right == left) is Some(c) {
+        return Some(c)
+      }
+    }
+    if right is Some(t) && x + t != previous_b {
+      previous_b = x + t
+      if right != left && probe(x + t, false, true) is Some(c) {
+        return Some(c)
+      }
     }
   }
   if (last - first) % 1024 != 0 {
-    probe(last)
+    probe(last, false, false)
   } else {
     None
   }

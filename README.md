@@ -4,6 +4,12 @@
 
 [![verify](https://github.com/jayjay9191/lagloom/actions/workflows/verify.yml/badge.svg)](https://github.com/jayjay9191/lagloom/actions/workflows/verify.yml)
 
+## 低音量剪辑的首尾和远距离复核
+
+运行 `moon test -f 'quiet splice*'` 可复查相距 4097 点、恰好位于探测网格、首尾及距端点 1 点的替换，测试同时交换两轨。探测区间每 512 点开始一次，覆盖最多 1024 个起点间隔。物理端点允许单侧能量对照，仍须至少一侧有实际反差。
+
+局部搜索未能解释低音量片段时，每轨最多补做两次全轨片段定位。仅当候选通过可靠性检查、覆盖完整 2048 点、绝对相关至少 0.95 且相对整轨建议偏离超过 4096 点时，这项检查才否决整移。候选数量有上限，多个连续剪辑或重复片段仍可能漏检。
+
 ## 先运行一次
 
 在项目根目录用 MoonBit 执行下面两条命令，无需下载样本。第一条应输出 JSON，`lag` 为 19，`rho` 接近 −1，`reliable` 为 true，表示 B 轨晚 19 点且反相。第二条运行[四个可执行示例](quickstart.mbt.md)。
