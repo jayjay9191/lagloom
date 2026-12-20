@@ -385,15 +385,26 @@ for seed in [1, 2, 7, 9, 18]:
         y = b.copy()
         y[25088:27136] = [-0.01*t for t in a[25088-delay:27136-delay]]
         rows.extend([dict(a=a, b=y, limit=256), dict(a=y, b=a, limit=256)])
-job = subprocess.run(["node", "cli.cjs", "--review"], text=True, capture_output=True,
-                     input="".join(json.dumps(x)+"\n" for x in rows))
-assert job.returncode == 1 and len(job.stdout.splitlines()) == len(rows)
-for i, report in enumerate(map(json.loads, job.stdout.splitlines())):
-    if i % 4 >= 2:
-        assert report["advice"] == "window_conflict", report
-        hit = report["conflict"]
-        assert hit["start_a"] == (25088 if i%2 else 4608), hit
-        assert hit["lag"] == (-20480 if i%2 else 20480), hit
-    else:
-        assert report["advice"] == "shift", report
+def check_periodic(rows):
+    job = subprocess.run(["node", "cli.cjs", "--review"], text=True, capture_output=True,
+                         input="".join(json.dumps(x)+"\n" for x in rows))
+    assert job.returncode == 1 and len(job.stdout.splitlines()) == len(rows)
+    for i, report in enumerate(map(json.loads, job.stdout.splitlines())):
+        if i % 4 >= 2:
+            assert report["advice"] == "window_conflict", report
+            hit = report["conflict"]
+            assert hit["start_a"] == (25088 if i%2 else 4608), hit
+            assert hit["lag"] == (-20480 if i%2 else 20480), hit
+        else:
+            assert report["advice"] == "shift", report
+
+check_periodic(rows)
 print("PASS 20 periodic alias, dropout and shifted-copy checks")
+
+# Quantizing only the replaced region can disturb whole-window hashes.
+# Repeat the original edit list without changing the expected coordinates.
+for i, row in enumerate(rows):
+    track = row["a" if i % 2 else "b"]
+    track[25088:27136] = [round(v) for v in track[25088:27136]]
+check_periodic(rows)
+print("PASS 20 quantized periodic controls and edits")

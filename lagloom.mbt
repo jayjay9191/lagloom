@@ -502,13 +502,16 @@ fn dense_candidates(
   starts : Array[Int32],
 ) -> Array[(Int32, Int32)] {
   let pairs = []
+  fn turn(x : Array[Double], i : Int32) -> Int32 {
+    slope((x[i + 1] - x[i]).abs(), (x[i + 2] - x[i + 1]).abs())
+  }
   fn scan(starts : Array[Int32], stride : Int32, steps : Bool) -> Array[Int32] {
     let width = 2048 - stride
     fn feature(x : Array[Double], i : Int32) -> Int32 {
       if steps {
         // Compare adjacent step magnitudes. This survives gain and polarity
         // changes even when the local rank repeats for a whole ramp.
-        slope((x[i + 1] - x[i]).abs(), (x[i + 2] - x[i + 1]).abs())
+        turn(x, i)
       } else if stride == 16 {
         // Signed rank among the preceding 16 samples distinguishes
         // recurring phases even when adjacent step sizes repeat.
@@ -571,6 +574,44 @@ fn dense_candidates(
       let ramps = scan(periodic, 16, false)
       if !ramps.is_empty() {
         ignore(scan(ramps, 2, true))
+      }
+    }
+  }
+  // Rounding low-gain PCM can flip a few comparisons in a full hash.
+  // Search short, separated runs of step changes as independent anchors.
+  // A hit only nominates a start; the caller verifies all 2048 samples.
+  let chunks : Map[Int32, Array[Int32]] = Map([])
+  let queries = []
+  let base = 65599
+  let mut power = 1
+  for _ in 0..<32 {
+    power *= base
+  }
+  for start in starts {
+    for off in [0, 283, 573, 859, 1153, 1439, 1723, 2014] {
+      let mut key = 0
+      for i in (start + off)..<(start + off + 32) {
+        key = key * base + turn(source, i)
+      }
+      chunks[key] = []
+      queries.push((start, off, key))
+    }
+  }
+  let mut key = 0
+  for i in 0..<(target.length() - 2) {
+    key = key * base + turn(target, i)
+    if i >= 32 {
+      key -= power * turn(target, i - 32)
+    }
+    if i >= 31 && chunks.get(key) is Some(bucket) && bucket.length() < 4 {
+      bucket.push(i - 31)
+    }
+  }
+  for (start, off, key) in queries {
+    for pos in chunks[key] {
+      let found = pos - off
+      if found >= 0 && found + 2048 <= target.length() {
+        pairs.push((start, found))
       }
     }
   }
