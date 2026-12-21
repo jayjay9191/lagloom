@@ -408,3 +408,21 @@ for i, row in enumerate(rows):
     track[25088:27136] = [round(v) for v in track[25088:27136]]
 check_periodic(rows)
 print("PASS 20 quantized periodic controls and edits")
+
+# Clicks at the edges and inside an inverted quiet splice.
+import random
+clicks = []
+for seed, offsets in enumerate(((0,), (1018,), (1776,), (2047,), (0, 1018, 1776, 2047, 505))):
+    gen = random.Random(seed)
+    a = [gen.randrange(-30000, 30001) for _ in range(32768)]
+    b = a.copy()
+    for x in (2560, 6656, 10752):
+        b[x:x+2048] = [.01*gen.randrange(-30000, 30001) for _ in range(2048)]
+    for delay in (0, 20480):
+        y = b.copy()
+        y[25088:27136] = [-.01*t for t in a[25088-delay:27136-delay]]
+        for offset in offsets:
+            y[25088+offset] = 1200
+        clicks.extend([dict(a=a, b=y, limit=256), dict(a=y, b=a, limit=256)])
+check_periodic(clicks)
+print("PASS 20 impulse noise controls and displaced copies")

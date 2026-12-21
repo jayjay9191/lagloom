@@ -245,3 +245,7 @@ python verify.py
 `verify.py` 经 CLI 发送固定随机种子的 240 对加噪信号，用 NumPy 实 FFT 独立计算峰值和相关系数，并检查 64 对无关信号、3 组含静音窗及离群窗的分段漂移、3 组退化输入。漂移样本用分段整数移位构造。真实设备录音表现仍需现场验证。
 
 算法背景见 [GCC-PHAT](https://www.mathworks.com/help/phased/ref/gccphat.html) 和 [Theil–Sen](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.theilslopes.html)。自主实现，未移植这些工具的源代码。AI 辅助代码、测试与文档撰写。Apache-2.0，详见 LICENSE。
+
+### 静音附近的脉冲干扰
+
+远距离复制片段复核时，单个爆音可能掩盖低音量错剪。对已找到的 2048 点候选，若原始相关不足，允许同步剔除两轨中任一侧偏离均值超过 5 倍均方根偏差的样点（由总能量可知每轨最多 81 个，至少保留 1886 对），再对剩余原始样点重新计算绝对相关，要求至少 0.9999。该复核仅能否决平移，不能授权平移。连续强噪声、候选未命中或未超过阈值的异常点仍可能漏检。运行 `python verify.py` 可检查双向错剪坐标与原位对照。

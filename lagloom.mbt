@@ -637,6 +637,34 @@ fn check_shift(
     guard centered(v, v.length()) is Some(q) else { return 0.0 }
     correlation(p, q, d).abs()
   }
+  // Only for vetoing a distant copy. A few clicks can dominate Pearson
+  // even when the remaining sample pairs agree almost exactly.
+  fn copy_match(u : Array[Double], v : Array[Double]) -> Bool {
+    guard centered(u, 2048) is Some(p) else { return false }
+    guard centered(v, 2048) is Some(q) else { return false }
+    if correlation(p, q, 0).abs() >= 0.9999 {
+      return true
+    }
+    let mut xx = 0.0
+    let mut yy = 0.0
+    for i in 0..<2048 {
+      xx += p[i] * p[i]
+      yy += q[i] * q[i]
+    }
+    // Each channel can have fewer than 2048/25 such outliers by
+    // total energy. Even disjoint outliers retain at least 1886 pairs.
+    let mut kept = 0
+    for i in 0..<2048 {
+      if p[i] * p[i] * 2048.0 > 25.0 * xx || q[i] * q[i] * 2048.0 > 25.0 * yy {
+        continue
+      }
+      p[kept] = u[i]
+      q[kept] = v[i]
+      kept += 1
+    }
+    kept < 2048 &&
+    strength(p[:kept].to_owned(), q[:kept].to_owned(), 0) >= 0.9999
+  }
   // A displaced copy can straddle two probes. Slide a whole window
   // across the half-stride on either side, at one fixed candidate lag.
   // Rolling moments only nominate a start. Recheck on the original
@@ -1003,7 +1031,7 @@ fn check_shift(
           checked[found] = true
           let d = if reverse { start - found } else { found - start }
           if (d - lag).abs() > 4096 &&
-            strength(clip, target[found:found + 2048].to_owned(), 0) >= 0.9999 {
+            copy_match(clip, target[found:found + 2048].to_owned()) {
             // This proves a conflicting copy, not a unique source location.
             return Some({
               start_a: if reverse {
@@ -1027,12 +1055,10 @@ fn check_shift(
         // Fingerprints only nominate candidates. Validate original
         // samples and never claim a unique location from a hash.
         if (d - lag).abs() > 4096 &&
-          strength(
+          copy_match(
             source[start:start + 2048].to_owned(),
             target[found:found + 2048].to_owned(),
-            0,
-          ) >=
-          0.9999 {
+          ) {
           return Some({
             start_a: if reverse {
               found
