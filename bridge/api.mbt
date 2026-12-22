@@ -70,3 +70,18 @@ pub fn align(
   .map(v => @json.to_json(v).stringify())
   .unwrap_or("null")
 }
+
+///|
+pub fn wav(input : String, rate : Int32) -> Bytes {
+  guard decode(input) is Some(req) else { return b"" }
+  @lib.review_wav(req.a, req.b, req.limit, rate).unwrap_or(b"")
+}
+
+///|
+pub fn preview(bytes : Bytes) -> String {
+  match @lib.decode_pcm16(bytes) {
+    Ok(clip) => @json.to_json(clip).stringify()
+    Err("unsupported") => "null"
+    Err(_) => "false"
+  }
+}

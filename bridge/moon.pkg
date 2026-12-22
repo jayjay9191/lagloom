@@ -6,7 +6,16 @@ import {
 options(
   link: {
     "js": {
-      "exports": [ "run", "clip", "review", "drift", "drift_at", "align" ],
+      "exports": [
+        "run",
+        "clip",
+        "review",
+        "drift",
+        "drift_at",
+        "align",
+        "wav",
+        "preview",
+      ],
       "format": "cjs",
     },
   },

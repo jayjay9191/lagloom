@@ -11,8 +11,10 @@ svg{width:100%;display:block;margin:12px 0;background:repeating-linear-gradient(
 <button id="listenRaw" disabled>试听原混音</button>
 <button id="listenAligned" disabled>试听对齐后</button>
 <button id="stopAudio" disabled>停止</button>
+<button id="exportWav" disabled>导出对齐 B 轨片段 ↓</button>
 <small id="audioStatus" role="status"></small>
 </div></section>
+<small>WAV 导出仅含分析片段（导入时最多前 2 秒），按 A 轨长度补零或裁切，自动修正反相。单声道 PCM16，使用分析采样率。</small>
 <section aria-live="polite"><div class="line"><div class="metric" id="result"></div><button id="save">导出检测报告 ↓</button></div>
 <p id="message"></p><button id="expand" hidden style="margin-bottom:16px"></button><div id="metrics" class="line"></div></section>
 <section id="driftPanel" hidden><div class="line"><strong>分段漂移估计</strong><small>窗口 2,048 点 · 每窗搜索残差 ±256 点</small></div>
@@ -22,7 +24,7 @@ svg{width:100%;display:block;margin:12px 0;background:repeating-linear-gradient(
 const api = (()=>{const exports={}; /* CORE */
 return exports})();
 function mark(i){document.querySelectorAll('nav button').forEach((b,j)=>b.setAttribute('aria-pressed',j===i))}
-function download(data, name){const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)}
+function download(data, name, type='application/json'){const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)}
 let a,b,mode=0,r,limit,version=0,rate=48000,decoded=null,inputRates=null
 function draw(arr,id,center,shift){
   const length=Math.max(a.length,b.length)
@@ -84,6 +86,16 @@ async function listen(aligned){
 $('listenRaw').onclick=()=>listen(false)
 $('listenAligned').onclick=()=>listen(true)
 $('stopAudio').onclick=stopAudio
+$('exportWav').onclick=()=>{
+  if($('exportWav').disabled)return
+  const bytes=api.wav(JSON.stringify({a,b,limit}),rate)
+  if(!bytes.length){
+    $('exportWav').disabled=true
+    $('error').textContent='当前片段未通过整移复核，已取消导出。'
+    return
+  }
+  download(bytes,'lagloom-B-clip-'+rate+'Hz.wav','audio/wav')
+}
 function analyze(){
   stopAudio()
   $('rate').textContent='分析采样率 '+(rate/1000)+' kHz'
@@ -91,7 +103,7 @@ function analyze(){
   r=review?.result
   const {advice,baseline,windows:available}=review??{}
   $('listenRaw').disabled=!a.length||!b.length
-  $('listenAligned').disabled=advice!=='shift'
+  $('exportWav').disabled=$('listenAligned').disabled=advice!=='shift'
   const fit=review?.trend
   // The decoder may have resampled B. Positive movement means right.
   const bRate=inputRates?.[1]??rate
@@ -289,7 +301,7 @@ function wavRate(bytes){
 $('file').onchange=async e=>{
   const files=Array.from(e.target.files);e.target.value=''
   stopAudio()
-  $('listenRaw').disabled=$('listenAligned').disabled=true
+  $('exportWav').disabled=$('listenRaw').disabled=$('listenAligned').disabled=true
   const ticket=++version
   $('save').disabled=$('expand').disabled=$('align').disabled=true
   $('align').checked=false
@@ -303,16 +315,25 @@ $('file').onchange=async e=>{
     const [x,y]=bytes.map(wavRate)
     if(!x||!y)throw Error('文件缺少有效的 RIFF/WAVE 格式块。')
     const target=x===y&&x>=8000&&x<=96000?x:48000
-    const ctx=new OfflineAudioContext(1,1,target)
-    const buffers=await Promise.all(bytes.map(data=>ctx.decodeAudioData(data)))
+    let ctx
+    const clips=await Promise.all(bytes.map(async data=>{
+      if(x===y&&x===target){
+        const clip=JSON.parse(api.preview(new Uint8Array(data)))
+        if(clip===false)throw Error('WAV 数据块或采样布局损坏。')
+        if(clip)return clip
+      }
+      ctx??=new OfflineAudioContext(1,1,target)
+      const audio=await ctx.decodeAudioData(data)
+      return {rate:audio.sampleRate,frames:audio.length,samples:Array.from(audio.getChannelData(0).subarray(0,2*target))}
+    }))
     if(ticket!==version)return
-    const lengths=buffers.map(w=>w.length)
-    const n=Math.min(...lengths)
-    if(n<128)throw Error('片段太短。')
-    rate=ctx.sampleRate
+    if(clips.some(c=>c.rate!==target))throw Error('解码采样率不一致。')
+    const lengths=clips.map(c=>c.frames)
+    if(Math.min(...lengths)<128)throw Error('片段太短。')
+    rate=target
     inputRates=[x,y]
     decoded=lengths.some(n=>n>2*rate)?lengths:null
-    ;[a,b]=buffers.map(w=>Array.from(w.getChannelData(0).subarray(0,2*rate)));limit=Math.min(Math.floor(rate/2),radius())
+    ;[a,b]=clips.map(c=>c.samples);limit=Math.min(Math.floor(rate/2),radius())
     mode=10;mark(-1);$('slider').hidden=true;$('source').textContent='A '+files[0].name+'　/　B '+files[1].name+(x!==rate||y!==rate?'　·　原轨 '+x+' / '+y+' Hz，按 '+rate+' Hz 分析':'')+(decoded?'　·　超长轨仅分析前 2 秒':'');$('error').textContent='';analyze()
   }catch(err){if(ticket===version)$('error').textContent='导入未成功，仍显示上次结果。请重新选择文件或示例后导出。'+err.message}
 }

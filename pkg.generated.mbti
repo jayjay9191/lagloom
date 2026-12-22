@@ -7,11 +7,15 @@ import {
 }
 
 // Values
+pub fn decode_pcm16(Bytes) -> Result[PcmPreview, String]
+
 pub fn estimate(Array[Double], Array[Double], Int32) -> Estimate?
 
 pub fn estimate_clip(Array[Double], Array[Double], Int32) -> Estimate?
 
 pub fn review(Array[Double], Array[Double], Int32) -> Review?
+
+pub fn review_wav(Array[Double], Array[Double], Int32, Int32) -> Bytes?
 
 pub fn trend(Array[Double], Array[Double], Int32, Int32, baseline? : Int32) -> Trend?
 
@@ -49,6 +53,13 @@ pub struct Estimate {
   rival : Double
   outside_lag : Int32?
   reliable : Bool
+}
+
+#derive(@json.ToJson)
+pub struct PcmPreview {
+  rate : Int32
+  frames : Int32
+  samples : Array[Double]
 }
 
 #derive(@debug.Debug, @json.ToJson)

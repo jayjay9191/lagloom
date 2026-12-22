@@ -426,3 +426,43 @@ for seed, offsets in enumerate(((0,), (1018,), (1776,), (2047,), (0, 1018, 1776,
         clicks.extend([dict(a=a, b=y, limit=256), dict(a=y, b=a, limit=256)])
 check_periodic(clicks)
 print("PASS 20 impulse noise controls and displaced copies")
+
+# Independent RIFF writer/reader, including an odd metadata chunk and
+# a second channel that would cancel the first if downmixed.
+def verify_pcm():
+    import io, struct, wave, base64
+    generator=np.random.default_rng(1403)
+    cases=[]
+    for rate in (8000,44100,48000,96000):
+        samples=generator.integers(-30000,30001,size=2*rate+1,dtype=np.int16)
+        samples[:3]=[-32768,0,32767]
+        buf=io.BytesIO()
+        with wave.open(buf,"wb") as w:
+            w.setparams((2,2,rate,len(samples),"NONE",""))
+            w.writeframes(np.column_stack((samples,-samples)).astype("<i2").tobytes())
+        raw=buf.getvalue()
+        padded=raw[:4]+struct.pack("<I",len(raw)+2)+raw[8:12]+b"JUNK\x01\0\0\0x\0"+raw[12:]
+        cases.append(dict(rate=rate,source=base64.b64encode(padded).decode()))
+    script="""
+const api=require('./_build/js/release/build/bridge/bridge.js')
+for(const job of JSON.parse(require('fs').readFileSync(0,'utf8'))){
+  const raw=Buffer.from(job.source,'base64')
+  const clip=JSON.parse(api.preview(raw))
+  if(clip.rate!==job.rate||clip.frames!==2*job.rate+1||clip.samples.length!==2*job.rate)throw Error('duration')
+  clip.samples.forEach((x,i)=>{if(x*32768!==raw.readInt16LE(54+i*4))throw Error('PCM mismatch')})
+  if(api.preview(raw.subarray(0,raw.length-1))!=='false')throw Error('truncated')
+  const a=clip.samples.slice(0,4096)
+  const b=a.map((_,i)=>i<31?0:a[i-31])
+  console.log(Buffer.from(api.wav(JSON.stringify({a,b,limit:256}),job.rate)).toString('base64'))
+}
+"""
+    lines=subprocess.check_output(["node","-e",script],input=json.dumps(cases),text=True).splitlines()
+    assert len(lines)==len(cases)
+    for case,line in zip(cases,lines):
+        with wave.open(io.BytesIO(base64.b64decode(line)),"rb") as w:
+            assert (w.getframerate(),w.getnchannels(),w.getsampwidth(),w.getnframes())==(case["rate"],1,2,4096)
+            expected=np.frombuffer(base64.b64decode(case["source"]),dtype="<i2",offset=54)[::2]
+            assert w.readframes(4096)==expected[:4065].tobytes()+bytes(62)
+    print("PASS 4 stereo PCM16 imports, preview bounds and WAV exports vs Python wave")
+
+verify_pcm()

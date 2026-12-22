@@ -10,6 +10,10 @@ The first two playback buttons compare the original mix with the corrected mix. 
 
 The demo reads the first two seconds of channel one of each WAV (12 MB per file). A match there cannot rule out a later cut. For the library, use a common sample rate and 16 to 262,144 samples per input. A positive lag means B is late. Negative rho indicates inverted polarity. Use review before applying any shift.
 
+## Export the reviewed B clip
+
+Use the WAV button after a static shift recommendation. The export contains B alone on A’s analysis timeline, with integer shift, zero padding or trimming, polarity correction and PCM16 saturation. It uses the analysis rate. It does not include a mix or correct drift. The browser preview is limited to the first two seconds. Standard PCM16 at a shared 8–96 kHz rate uses the MoonBit first-channel reader. Other supported formats use browser decoding.
+
 ## Reproduce locally
 
 ```sh

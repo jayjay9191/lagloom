@@ -65,7 +65,14 @@ jobs:
                 throw Error('incorrect mono mix or polarity')
             }
           }
+          const exportButton=document.getElementById('exportWav')
+          const pcm=api.wav(JSON.stringify({a,b,limit}),rate)
+          const view=new DataView(pcm.buffer,pcm.byteOffset,pcm.length)
+          if(exportButton.disabled || view.getUint32(0)!==0x52494646 ||
+             view.getUint32(24,true)!==rate || view.getUint32(40,true)!==a.length*2 ||
+             pcm.length!==44+a.length*2) throw Error('invalid WAV clip')
           synth(14)
+          if(!exportButton.disabled || api.wav(JSON.stringify({a,b,limit}),rate).length) throw Error('unsafe WAV export')
           if(!document.getElementById('listenAligned').disabled) throw Error('unsafe playback')
           synth(0)
           document.querySelectorAll('nav button')[5].click()
