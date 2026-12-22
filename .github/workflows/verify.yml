@@ -54,6 +54,20 @@ jobs:
           cat >> "$tmp/test.html" <<'HTML'
           <script>
           if (!document.getElementById('result').textContent.includes('18.000')) throw Error('initial delay')
+          for(const modeIndex of [0,1]){
+            synth(modeIndex)
+            if(document.getElementById('listenAligned').disabled) throw Error('missing playback')
+            for(const aligned of [false,true]){
+              const samples=mix(aligned)
+              const gain=aligned&&modeIndex===1?-1:1
+              if(samples.length!==a.length||samples.some((v,i)=>
+                Math.abs(v-0.25*(a[i]+gain*(b[i+(aligned?864:0)]??0)))>1e-6))
+                throw Error('incorrect mono mix or polarity')
+            }
+          }
+          synth(14)
+          if(!document.getElementById('listenAligned').disabled) throw Error('unsafe playback')
+          synth(0)
           document.querySelectorAll('nav button')[5].click()
           if (!document.getElementById('review').textContent.includes('离群窗 15')) throw Error('outlier')
           if (!document.getElementById('align').disabled) throw Error('static alignment')
@@ -126,3 +140,27 @@ jobs:
         with:
           name: lagloom-offline
           path: demo.html
+
+      - name: Stage the tested offline page
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'jayjay9191/lagloom'
+        run: mkdir site && cp demo.html site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'jayjay9191/lagloom'
+        with:
+          path: site
+  pages:
+    needs: regression
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'jayjay9191/lagloom'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment

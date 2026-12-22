@@ -16,61 +16,6 @@ pub struct Estimate {
 }
 
 ///|
-/// Iterative radix-2 FFT. Both arrays are scratch space of the same power-of-two length.
-fn fft(re : Array[Double], im : Array[Double], inverse : Bool) -> Unit {
-  let n = re.length()
-  let mut j = 0
-  for i in 1..<n {
-    let mut bit = n >> 1
-    while (j & bit) != 0 {
-      j = j ^ bit
-      bit = bit >> 1
-    }
-    j = j ^ bit
-    if i < j {
-      let x = re[i]
-      let y = im[i]
-      re[i] = re[j]
-      im[i] = im[j]
-      re[j] = x
-      im[j] = y
-    }
-  }
-  let mut width = 2
-  while width <= n {
-    let angle = (if inverse { 2.0 } else { -2.0 }) *
-      @math.PI /
-      width.to_double()
-    let cr = @math.cos(angle)
-    let ci = @math.sin(angle)
-    let half = width / 2
-    for base = 0; base < n; base = base + width {
-      let mut wr = 1.0
-      let mut wi = 0.0
-      for i in base..<(base + half) {
-        let k = i + half
-        let r = wr * re[k] - wi * im[k]
-        let t = wr * im[k] + wi * re[k]
-        re[k] = re[i] - r
-        im[k] = im[i] - t
-        re[i] += r
-        im[i] += t
-        let next = wr * cr - wi * ci
-        wi = wr * ci + wi * cr
-        wr = next
-      }
-    }
-    width *= 2
-  }
-  if inverse {
-    for i in 0..<n {
-      re[i] /= n.to_double()
-      im[i] /= n.to_double()
-    }
-  }
-}
-
-///|
 fn centered(x : Array[Double], n : Int32) -> Array[Double]? {
   let mut scale = 0.0
   for v in x {
@@ -201,29 +146,15 @@ fn estimate_with_peak(
   }
   guard centered(a, n) is Some(x) else { return None }
   guard centered(b, n) is Some(y) else { return None }
-  let xi = Array::make(n, 0.0)
-  let yi = Array::make(n, 0.0)
   let raw_x = x[:na].to_owned()
   let raw_y = y[:nb].to_owned()
-  fft(x, xi, false)
-  fft(y, yi, false)
-  // conj(X) * Y keeps a late second track at a positive lag.
-  let mut high = 0.0
-  for i in 0..<n {
-    let r = x[i] * y[i] + xi[i] * yi[i]
-    let t = x[i] * yi[i] - xi[i] * y[i]
-    x[i] = r
-    xi[i] = t
-    y[i] = (r * r + t * t).sqrt()
-    if y[i] > high {
-      high = y[i]
-    }
-  }
+  let xi = y
+  let high = cross_spectrum(x, xi)
   if high == 0.0 {
     return None
   }
   for i in 0..<n {
-    let magnitude = y[i]
+    let magnitude = (x[i] * x[i] + xi[i] * xi[i]).sqrt()
     // Both spectra are Hermitian. Pack PHAT + i * ordinary so one
     // inverse transform produces two real curves. Scale before packing.
     let ordinary_re = x[i] / high

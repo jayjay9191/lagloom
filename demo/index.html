@@ -6,7 +6,13 @@ svg{width:100%;display:block;margin:12px 0;background:repeating-linear-gradient(
 <nav><button>双轨录制</button><button>反相录音</button><button>循环纯音</button><button>无关录音</button><button>时钟漂移</button><button>掉音与错剪</button><button>大偏移与漂移</button><button>渐弱重复</button><button>超范围串音</button><button>长短轨定位</button><button>零漂移边界</button><button>固定延迟胜出</button><button>漂移方向冲突</button><button>片头与正文错位</button><button>跨窗错剪</button><label class="file">导入两段 WAV ↑<input type="file" id="file" multiple accept=".wav,audio/wav"></label></nav>
 <section><div class="line"><span id="source" class="tag">合成信号</span><label id="slider">注入延迟 <input type="range" id="shift" min="-1800" max="1800" step="12" value="864"><output id="delay"></output></label></div>
 <svg viewBox="0 0 960 180" aria-label="两条音轨的振幅包络" role="img"><path d="M0 44H960M0 136H960" stroke="#476073"/><path id="x" stroke-width="1.6" stroke="#7ae8c6"/><path id="y" stroke-width="1.6" stroke="#ffb480"/></svg>
-<div class="line"><small><span id="title">● A 参考轨</span>　　 <span id="m">● B 对照轨</span></small><label class="tag"><input id="align" type="checkbox"> 预览时间对齐</label></div></section>
+<div class="line"><small><span id="title">● A 参考轨</span>　　 <span id="m">● B 对照轨</span></small><label class="tag"><input id="align" type="checkbox"> 预览时间对齐</label></div>
+<div class="line" style="margin-top:12px">
+<button id="listenRaw" disabled>试听原混音</button>
+<button id="listenAligned" disabled>试听对齐后</button>
+<button id="stopAudio" disabled>停止</button>
+<small id="audioStatus" role="status"></small>
+</div></section>
 <section aria-live="polite"><div class="line"><div class="metric" id="result"></div><button id="save">导出检测报告 ↓</button></div>
 <p id="message"></p><button id="expand" hidden style="margin-bottom:16px"></button><div id="metrics" class="line"></div></section>
 <section id="driftPanel" hidden><div class="line"><strong>分段漂移估计</strong><small>窗口 2,048 点 · 每窗搜索残差 ±256 点</small></div>
@@ -31,11 +37,61 @@ function draw(arr,id,center,shift){
 }
 function plot(){draw(a,'x',44,0);draw(b,'y',136,$('align').checked&&r?r.lag:0)}
 function radius(){return Math.max(a.length,b.length)-Math.ceil(Math.min(a.length,b.length)/2)}
+let context, playing, playId=0
+function stopAudio(){
+  playId++
+  if(playing){playing.onended=null;playing.stop();playing.disconnect();playing=null}
+  $('stopAudio').disabled=true
+  $('audioStatus').textContent=''
+}
+function mix(aligned){
+  const offset=aligned?r.lag:0
+  const sign=aligned&&r.rho<0?-1:1
+  const samples=new Float32Array(a.length)
+  for(let i=0;i<a.length;i++){
+    samples[i]=Math.max(-1,Math.min(1,0.25*(a[i]+sign*(b[i+offset]??0))))
+  }
+  return samples
+}
+async function listen(aligned){
+  if($(aligned?'listenAligned':'listenRaw').disabled)return
+  stopAudio()
+  const id=playId
+  $('stopAudio').disabled=false
+  try{
+    context??=new AudioContext()
+    await context.resume()
+    if(id!==playId)return
+    const buffer=context.createBuffer(1,a.length,rate)
+    buffer.copyToChannel(mix(aligned),0)
+    const source=context.createBufferSource()
+    source.buffer=buffer
+    source.connect(context.destination)
+    source.onended=()=>{
+      if(id!==playId)return
+      source.disconnect()
+      playing=null
+      $('stopAudio').disabled=true
+      $('audioStatus').textContent='试听结束'
+    }
+    source.start()
+    playing=source
+    $('audioStatus').textContent=aligned?(r.rho<0?'已对齐并修正反相':'已对齐'):'原混音'
+  }catch{
+    if(id===playId){stopAudio();$('audioStatus').textContent='无法播放，请检查浏览器音频权限'}
+  }
+}
+$('listenRaw').onclick=()=>listen(false)
+$('listenAligned').onclick=()=>listen(true)
+$('stopAudio').onclick=stopAudio
 function analyze(){
+  stopAudio()
   $('rate').textContent='分析采样率 '+(rate/1000)+' kHz'
   const review=JSON.parse(api.review(JSON.stringify({a,b,limit})))
   r=review?.result
   const {advice,baseline,windows:available}=review??{}
+  $('listenRaw').disabled=!a.length||!b.length
+  $('listenAligned').disabled=advice!=='shift'
   const fit=review?.trend
   // The decoder may have resampled B. Positive movement means right.
   const bRate=inputRates?.[1]??rate
@@ -232,6 +288,8 @@ function wavRate(bytes){
 }
 $('file').onchange=async e=>{
   const files=Array.from(e.target.files);e.target.value=''
+  stopAudio()
+  $('listenRaw').disabled=$('listenAligned').disabled=true
   const ticket=++version
   $('save').disabled=$('expand').disabled=$('align').disabled=true
   $('align').checked=false
