@@ -919,8 +919,10 @@ fn check_shift(
     }
     let hits : Map[Int32, Array[Int32]] = Map([])
     // A flat center or a periodic passage can saturate one bucket.
-    // Use three separated anchors and validate original samples only.
-    let offsets = [256, 1017, 1776]
+    // Seven disjoint 15-sample anchors leave at least one intact
+    // after six isolated corrupt samples. Bucket hits only nominate
+    // candidates; original samples still decide the conflict.
+    let offsets = [256, 1017, 1776, 512, 768, 1280, 1536]
     let keys = []
     for start in starts {
       for off in offsets {

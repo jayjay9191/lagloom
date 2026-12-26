@@ -915,3 +915,36 @@ test "alternating decoys saturate full slope hashes before the real splice" {
     }
   }
 }
+
+///|
+test "impulses across three anchors do not hide a quiet splice" {
+  let mut seed = 281
+  fn sample() -> Double {
+    seed = (seed * 1664525 + 1013904223) & 0x7fffffff
+    seed.to_double() / 1073741824.0 - 1.0
+  }
+  let a = Array::makei(32768, _ => sample())
+  let b = a.copy()
+  for x in [2560, 6656, 10752] {
+    for i in x..<(x + 2048) {
+      b[i] = 0.01 * sample()
+    }
+  }
+  for delay in [0, 20480] {
+    for i in 25088..<27136 {
+      b[i] = -0.01 * a[i - delay]
+    }
+    for off in [256, 257, 1017, 1018, 1776, 1777] {
+      b[25088 + off] = 0.04
+    }
+    for (x, y, sign) in [(a, b, 1), (b, a, -1)] {
+      let r = @lagloom.review(x, y, 256).unwrap()
+      if delay == 0 {
+        assert_eq(r.advice, "shift")
+      } else {
+        assert_eq(r.advice, "window_conflict")
+        assert_eq(r.conflict.unwrap().lag, sign * delay)
+      }
+    }
+  }
+}
