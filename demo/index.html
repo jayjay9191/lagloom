@@ -316,12 +316,11 @@ $('file').onchange=async e=>{
     if(!x||!y)throw Error('文件缺少有效的 RIFF/WAVE 格式块。')
     const target=x===y&&x>=8000&&x<=96000?x:48000
     let ctx
+    // Check RIFF layout before handing mixed rates to the browser.
     const clips=await Promise.all(bytes.map(async data=>{
-      if(x===y&&x===target){
-        const clip=JSON.parse(api.preview(new Uint8Array(data)))
-        if(clip===false)throw Error('WAV 数据块或采样布局损坏。')
-        if(clip)return clip
-      }
+      const clip=JSON.parse(api.preview(new Uint8Array(data)))
+      if(clip===false)throw Error('WAV 数据块或采样布局损坏。')
+      if(clip&&clip.rate===target)return clip
       ctx??=new OfflineAudioContext(1,1,target)
       const audio=await ctx.decodeAudioData(data)
       return {rate:audio.sampleRate,frames:audio.length,samples:Array.from(audio.getChannelData(0).subarray(0,2*target))}

@@ -25,6 +25,22 @@ test "WAV export refuses ambiguous audio and invalid sample rates" {
 }
 
 ///|
+test "host resampling cannot hide inconsistent PCM byte rates" {
+  for rate in [4000, 192000] {
+    let bytes = shifted_pcm([0.25], 1, rate, 0, false)
+    assert_true(decode_pcm16(bytes) is Err("unsupported"))
+    let bad = Bytes::makei(bytes.length(), i => {
+      if i == 28 {
+        1
+      } else {
+        bytes[i]
+      }
+    })
+    assert_true(decode_pcm16(bad) is Err("layout"))
+  }
+}
+
+///|
 test "PCM16 first channel retains signed samples and rejects broken RIFF sizes" {
   let bytes = shifted_pcm([-1.0, 0.75, 0.0, 1.0], 4, 16000, 0, false)
   guard decode_pcm16(bytes) is Ok(clip) else { fail("decode") }

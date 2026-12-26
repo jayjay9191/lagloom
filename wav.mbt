@@ -121,16 +121,21 @@ pub fn decode_pcm16(bytes : Bytes) -> Result[PcmPreview, String] {
     return Err("missing")
   }
   let rate = i32(fmt + 4)
-  if u16(fmt) != 1 || u16(fmt + 14) != 16 || rate < 8000 || rate > 96000 {
+  if u16(fmt) != 1 || u16(fmt + 14) != 16 {
     return Err("unsupported")
   }
   let channels = u16(fmt + 2)
   let stride = u16(fmt + 12)
-  if channels == 0 ||
+  if rate <= 0 ||
+    channels == 0 ||
     stride != 2 * channels ||
     length % stride != 0 ||
     i32(fmt + 8).to_int64() != rate.to_int64() * stride.to_int64() {
     return Err("layout")
+  }
+  // Validate PCM layout even when the host will resample the stream.
+  if rate < 8000 || rate > 96000 {
+    return Err("unsupported")
   }
   let frames = length / stride
   let samples = Array::makei(frames.min(rate * 2), i => {
