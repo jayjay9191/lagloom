@@ -918,12 +918,27 @@ test "alternating decoys saturate full slope hashes before the real splice" {
 
 ///|
 test "impulses across all fixed anchors do not hide a quiet splice" {
+  check_quiet_splice(false)
+}
+
+///|
+test "step magnitudes distinguish repeating ramps with damaged anchors" {
+  check_quiet_splice(true)
+}
+
+///|
+fn check_quiet_splice(ramp : Bool) -> Unit raise {
   let mut seed = 281
   fn sample() -> Double {
     seed = (seed * 1664525 + 1013904223) & 0x7fffffff
     seed.to_double() / 1073741824.0 - 1.0
   }
   let a = Array::makei(32768, _ => sample())
+  if ramp {
+    for i in 4608..<6656 {
+      a[i] = ((i % 8).to_double() + 0.4 * sample()) / 4.0 - 1.0
+    }
+  }
   let b = a.copy()
   for x in [2560, 6656, 10752] {
     for i in x..<(x + 2048) {

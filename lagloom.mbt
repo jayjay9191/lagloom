@@ -402,6 +402,11 @@ fn slope_word(word : Int32, x : Double, y : Double) -> Int32 {
 }
 
 ///|
+fn step_word(word : Int32, x : Array[Double], i : Int32) -> Int32 {
+  slope_word(word, (x[i + 1] - x[i]).abs(), (x[i + 2] - x[i + 1]).abs())
+}
+
+///|
 fn polarity_key(word : Int32) -> Int32 {
   let inverted = 0x0aaaaaaa - word
   if word < inverted {
@@ -924,6 +929,7 @@ fn check_shift(
     // candidates; original samples still decide the conflict.
     let anchors = []
     for start in starts {
+      let keys = []
       let offsets = [256, 1017, 1776, 512, 768, 1280, 1536]
       // Add one low-crest slope word per quarter. An isolated impulse
       // contributes at most two large steps; flat runs have no direction
@@ -931,6 +937,8 @@ fn check_shift(
       for q in 0..<4 {
         let mut best = 0.0
         let mut offset = -1
+        let mut smooth = 0.0
+        let mut magnitude = -1
         for block in 0..<32 {
           let off = q * 512 + block * 16
           let mut peak = 0.0
@@ -949,16 +957,31 @@ fn check_shift(
             }
             total += d.abs()
           }
+          // Repeated ramps can share every slope sign. Pick a clean
+          // block independently of sign balance and compare step sizes.
+          if peak > 0.0 && total / peak > smooth {
+            smooth = total / peak
+            magnitude = off
+          }
           if peak > 0.0 && rising >= 3 && falling >= 3 && total / peak > best {
             best = total / peak
             offset = off
           }
         }
+        if magnitude >= 0 {
+          let mut word = 0
+          for i in (start + magnitude)..<(start + magnitude + 14) {
+            word = step_word(word, source, i)
+          }
+          // Bit 28 keeps magnitude and sign buckets disjoint.
+          let key = word | 0x10000000
+          keys.push((magnitude, key))
+          hits[key] = []
+        }
         if offset >= 0 && !offsets.contains(offset) {
           offsets.push(offset)
         }
       }
-      let keys = []
       for off in offsets {
         let mut word = 0
         for i in (start + off)..<(start + off + 14) {
@@ -971,7 +994,16 @@ fn check_shift(
       anchors.push(keys)
     }
     let mut word = 0
+    let mut steps = 0
     for i in 0..<(target.length() - 1) {
+      if i > 0 {
+        steps = step_word(steps, target, i - 1)
+        if i >= 14 &&
+          hits.get(steps | 0x10000000) is Some(bucket) &&
+          bucket.length() < 32 {
+          bucket.push(i - 14)
+        }
+      }
       word = slope_word(word, target[i], target[i + 1])
       if i >= 13 &&
         hits.get(polarity_key(word)) is Some(bucket) &&
