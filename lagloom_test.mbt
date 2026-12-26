@@ -927,7 +927,12 @@ test "step magnitudes distinguish repeating ramps with damaged anchors" {
 }
 
 ///|
-fn check_quiet_splice(ramp : Bool) -> Unit raise {
+test "level changes distinguish ramps with identical step directions" {
+  check_quiet_splice(true, levels=true)
+}
+
+///|
+fn check_quiet_splice(ramp : Bool, levels~ : Bool = false) -> Unit raise {
   let mut seed = 281
   fn sample() -> Double {
     seed = (seed * 1664525 + 1013904223) & 0x7fffffff
@@ -935,8 +940,12 @@ fn check_quiet_splice(ramp : Bool) -> Unit raise {
   }
   let a = Array::makei(32768, _ => sample())
   if ramp {
+    let mut level = 0.0
     for i in 4608..<6656 {
-      a[i] = ((i % 8).to_double() + 0.4 * sample()) / 4.0 - 1.0
+      if !levels || i % 8 == 0 {
+        level = 0.4 * sample()
+      }
+      a[i] = ((i % 8).to_double() + level) / 4.0 - 1.0
     }
   }
   let b = a.copy()

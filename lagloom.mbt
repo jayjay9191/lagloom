@@ -441,6 +441,13 @@ fn dense_candidates(
   fn turn(x : Array[Double], i : Int32) -> Int32 {
     slope((x[i + 1] - x[i]).abs(), (x[i + 2] - x[i + 1]).abs())
   }
+  fn rank16(x : Array[Double], i : Int32) -> Int32 {
+    let mut rank = 0
+    for j in i..<(i + 16) {
+      rank += slope(x[j], x[i + 16])
+    }
+    rank
+  }
   fn scan(starts : Array[Int32], stride : Int32, steps : Bool) -> Array[Int32] {
     let width = 2048 - stride
     fn feature(x : Array[Double], i : Int32) -> Int32 {
@@ -452,11 +459,7 @@ fn dense_candidates(
         // Signed rank among the preceding 16 samples distinguishes
         // recurring phases even when adjacent step sizes repeat.
         // Inversion negates the rank, including when samples tie.
-        let mut rank = 0
-        for j in i..<(i + stride) {
-          rank += slope(x[j], x[i + stride])
-        }
-        rank
+        rank16(x, i)
       } else {
         slope(x[i], x[i + stride])
       }
@@ -516,41 +519,64 @@ fn dense_candidates(
   // Rounding low-gain PCM can flip a few comparisons in a full hash.
   // Search short, separated runs of step changes as independent anchors.
   // A hit only nominates a start; the caller verifies all 2048 samples.
-  let chunks : Map[Int32, Array[Int32]] = Map([])
-  let queries = []
-  let base = 65599
-  let mut power = 1
-  for _ in 0..<32 {
-    power *= base
-  }
-  for start in starts {
-    for off in [0, 283, 573, 859, 1153, 1439, 1723, 2014] {
-      let mut key = 0
-      for i in (start + off)..<(start + off + 32) {
-        key = key * base + turn(source, i)
-      }
-      chunks[key] = []
-      queries.push((start, off, key))
-    }
-  }
-  let mut key = 0
-  for i in 0..<(target.length() - 2) {
-    key = key * base + turn(target, i)
-    if i >= 32 {
-      key -= power * turn(target, i - 32)
-    }
-    if i >= 31 && chunks.get(key) is Some(bucket) && bucket.length() < 4 {
-      bucket.push(i - 31)
-    }
-  }
-  for (start, off, key) in queries {
-    for pos in chunks[key] {
-      let found = pos - off
-      if found >= 0 && found + 2048 <= target.length() {
-        pairs.push((start, found))
+  fn probe(
+    width : Int32,
+    stride : Int32,
+    offsets : Array[Int32],
+    feature : (Array[Double], Int32) -> Int32,
+  ) -> Unit {
+    fn canonical(key : Int32) -> Int32 {
+      if stride == 16 {
+        key.abs()
+      } else {
+        key
       }
     }
+    let chunks : Map[Int32, Array[Int32]] = Map([])
+    let queries = []
+    let base = 65599
+    let mut power = 1
+    for _ in 0..<width {
+      power *= base
+    }
+    for start in starts {
+      for off in offsets {
+        let mut key = 0
+        for i in (start + off)..<(start + off + width) {
+          key = key * base + feature(source, i)
+        }
+        chunks[canonical(key)] = []
+        queries.push((start, off, canonical(key)))
+      }
+    }
+    let history = Array::make(width, 0)
+    let mut key = 0
+    for i in 0..<(target.length() - stride) {
+      let v = feature(target, i)
+      key = key * base + v
+      if i >= width {
+        key -= power * history[i % width]
+      }
+      history[i % width] = v
+      if i >= width - 1 &&
+        chunks.get(canonical(key)) is Some(bucket) &&
+        bucket.length() < 4 {
+        bucket.push(i - (width - 1))
+      }
+    }
+    for (start, off, key) in queries {
+      for pos in chunks[key] {
+        let found = pos - off
+        if found >= 0 && found + 2048 <= target.length() {
+          pairs.push((start, found))
+        }
+      }
+    }
   }
+  probe(32, 2, [0, 283, 573, 859, 1153, 1439, 1723, 2014], turn)
+  // Periodic ramps with varying levels can have identical local turns.
+  // Short rank runs survive damage elsewhere in the 2048-sample clip.
+  probe(128, 16, [32, 672, 1320, 1856], rank16)
   pairs
 }
 
@@ -1013,7 +1039,13 @@ fn check_shift(
     }
     let saturated = []
     for j, start in starts {
-      let mut full = false
+      // Direction-biased ramps may miss every bucket without filling
+      // one. Nominate these for rank checks even on an empty lookup.
+      let mut balance = 0
+      for i in start..<(start + 2047) {
+        balance += slope(source[i], source[i + 1])
+      }
+      let mut full = balance.abs() >= 1024
       let clip = source[start:start + 2048].to_owned()
       let checked : Map[Int32, Bool] = Map([])
       for (off, key) in anchors[j] {
