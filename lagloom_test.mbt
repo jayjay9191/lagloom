@@ -821,7 +821,8 @@ test "quiet replacement after unrelated troughs is not lost to the FFT cap" {
     for (x, y, sign) in [(a, b, 1), (b, a, -1)] {
       let r = @lagloom.review(x, y, 256).unwrap()
       if delay == 0 {
-        assert_eq(r.advice, "shift")
+        assert_eq(r.advice, "polarity_conflict")
+        assert_eq(r.conflict.unwrap().lag, 0)
       } else {
         assert_eq(r.advice, "window_conflict")
         let c = r.conflict.unwrap()
@@ -861,7 +862,8 @@ test "dense anchor collisions do not evict a late inverted replacement" {
     for (x, y, sign) in [(a, b, 1), (b, a, -1)] {
       let r = @lagloom.review(x, y, 256).unwrap()
       if delay == 0 {
-        assert_eq(r.advice, "shift")
+        assert_eq(r.advice, "polarity_conflict")
+        assert_eq(r.conflict.unwrap().lag, 0)
       } else {
         assert_eq(r.advice, "window_conflict")
         let c = r.conflict.unwrap()
@@ -906,7 +908,8 @@ test "alternating decoys saturate full slope hashes before the real splice" {
       for (u, v, sign) in [(a, b, 1), (b, a, -1)] {
         let r = @lagloom.review(u, v, 256).unwrap()
         if delay == 0 {
-          assert_eq(r.advice, "shift")
+          assert_eq(r.advice, "polarity_conflict")
+          assert_eq(r.conflict.unwrap().lag, 0)
         } else {
           assert_eq(r.advice, "window_conflict")
           assert_eq(r.conflict.unwrap().lag, sign * delay)
@@ -965,10 +968,46 @@ fn check_quiet_splice(ramp : Bool, levels~ : Bool = false) -> Unit raise {
     for (x, y, sign) in [(a, b, 1), (b, a, -1)] {
       let r = @lagloom.review(x, y, 256).unwrap()
       if delay == 0 {
-        assert_eq(r.advice, "shift")
+        assert_eq(r.advice, "polarity_conflict")
+        assert_eq(r.conflict.unwrap().lag, 0)
       } else {
         assert_eq(r.advice, "window_conflict")
         assert_eq(r.conflict.unwrap().lag, sign * delay)
+      }
+    }
+  }
+}
+
+///|
+test "local polarity changes block export at fixed lag, including the tail" {
+  let mut seed = 181
+  let a = Array::makei(16391, _ => {
+    seed = (1664525 * seed + 1013904223) & 0x7fffffff
+    seed.to_double() / 1073741824.0 - 1.0
+  })
+  for lag in [-73, 73] {
+    for gain in [-0.5, 0.5] {
+      let b = Array::makei(a.length(), i => {
+        if i - lag < 0 || i - lag >= a.length() {
+          0.0
+        } else {
+          gain * a[i - lag]
+        }
+      })
+      assert_eq(@lagloom.review(a, b, 256).unwrap().advice, "shift")
+      for start in [4187, a.length() - 512 - lag.max(0)] {
+        let v = b.copy()
+        for i in start..<(start + 512) {
+          v[i + lag] = v[i + lag] * 0.01
+        }
+        assert_eq(@lagloom.review(a, v, 256).unwrap().advice, "shift")
+        for i in start..<(start + 512) {
+          v[i + lag] = -b[i + lag]
+        }
+        let r = @lagloom.review(a, v, 256).unwrap()
+        assert_eq(r.advice, "polarity_conflict")
+        assert_eq(r.conflict.unwrap().lag, lag)
+        assert_true(@lagloom.review_wav(a, v, 256, 48000) is None)
       }
     }
   }

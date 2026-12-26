@@ -1121,6 +1121,35 @@ pub struct Review {
 }
 
 ///|
+// An edit may reverse polarity while keeping the same delay. Check the
+// actual overlap, including its tail, before permitting a global inversion.
+fn polarity_conflict(
+  a : Array[Double],
+  b : Array[Double],
+  result : Estimate,
+) -> WindowConflict? {
+  let lag = result.lag
+  let first = if lag < 0 { -lag } else { 0 }
+  let last = overlap_end(a, b, lag) - 384
+  let mut x = first
+  while x <= last {
+    let y = x + lag
+    if centered(a[x:x + 384].to_owned(), 384) is Some(u) &&
+      centered(b[y:y + 384].to_owned(), 384) is Some(v) {
+      let rho = correlation(u, v, 0)
+      if rho.abs() >= 0.80 && (rho < 0.0) != (result.rho < 0.0) {
+        return Some({ start_a: x, lag, reliable: false, })
+      }
+    }
+    if x == last {
+      break
+    }
+    x = (x + 128).min(last)
+  }
+  None
+}
+
+///|
 /// Cross-check the PHAT candidate with independent 2048-sample windows.
 /// Fewer than five windows can veto a shift but cannot establish drift.
 pub fn review(a : Array[Double], b : Array[Double], limit : Int32) -> Review? {
@@ -1164,6 +1193,18 @@ pub fn review(a : Array[Double], b : Array[Double], limit : Int32) -> Review? {
     check_shift(a, b, baseline, result.lag, unchecked, candidates)
   } else {
     None
+  }
+  if decision == "shift" &&
+    conflict is None &&
+    polarity_conflict(a, b, result) is Some(c) {
+    return Some({
+      result,
+      trend: fit,
+      baseline,
+      windows,
+      advice: "polarity_conflict",
+      conflict: Some(c),
+    })
   }
   let advice = if conflict is Some(_) { "window_conflict" } else { decision }
   Some({ result, trend: fit, baseline, windows, advice, conflict, })

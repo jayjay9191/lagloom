@@ -366,8 +366,8 @@ for i, result in enumerate(map(json.loads, job.stdout.splitlines())):
         assert result["conflict"]["lag"] == 20480
         assert result["conflict"]["start_a"] == 4608
     else:
-        assert result["advice"] == "shift", result
-print("PASS 3 alternating splices and 3 in-place controls")
+        assert result["advice"] == "polarity_conflict" and result["conflict"]["lag"] == 0, result
+print("PASS 3 alternating splices and 3 in-place polarity inversions")
 
 # A later attenuation must not turn earlier cycles into displaced edits.
 rows = []
@@ -396,7 +396,8 @@ def check_periodic(rows):
             assert hit["start_a"] == (25088 if i%2 else 4608), hit
             assert hit["lag"] == (-20480 if i%2 else 20480), hit
         else:
-            assert report["advice"] == "shift", report
+            assert report["advice"] == "polarity_conflict", report
+            assert report["conflict"]["lag"] == 0, report
 
 check_periodic(rows)
 print("PASS 20 periodic alias, dropout and shifted-copy checks")

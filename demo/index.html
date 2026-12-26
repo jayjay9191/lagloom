@@ -138,6 +138,9 @@ function analyze(){
   if(advice==='inconsistent'){
     $('result').textContent='分窗未能确认，需复核'
     $('message').textContent=available+' 个完整窗口未形成稳定拟合。请检查静音或剪辑点，分段测量。'
+  }else if(advice==='polarity_conflict'){
+    $('result').textContent='局部极性相反，需复核'
+    $('message').textContent='A 轨从 '+(review.conflict.start_a/rate*1000).toFixed(2)+' ms 开始的 384 点与整段极性相反。请分段检查，暂不统一反相或移动。'
   }else if(advice==='window_conflict'){
     const c=review.conflict
     $('result').textContent='局部偏移冲突，需复核'
@@ -210,7 +213,7 @@ function analyze(){
       $('message').textContent='分窗估算的起始偏移为 '+fit.offset.toFixed(2)+' 点。同等或更多支持窗的直线方向一致。'
     }
   }
-  if(r&&available<5)$('message').textContent+=available?'　不足 5 窗，无法估计漂移。':'　不足 1 个完整窗口，仅依据整段相关结果。'
+  if(r&&available<5)$('message').textContent+=available?'　不足 5 窗，无法估计漂移。':'　不足 1 个漂移窗口，无法估计漂移。'
   if(r&&a.length!==b.length)$('message').textContent+='　实际重叠 '+r.overlap+' 点。'
   $('save').disabled=!r&&!fit
   $('save').onclick=()=>download(JSON.stringify({sample_rate:rate,...(inputRates?{input_rates:inputRates,...(move==null?{}:{shift_b_samples:move})}:{}),samples:a.length,samples_a:a.length,samples_b:b.length,limit,...(decoded?{decoded_samples:decoded}:{}),...review},null,2),'lagloom.json')
