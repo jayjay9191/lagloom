@@ -922,18 +922,53 @@ fn check_shift(
     // Seven disjoint 15-sample anchors leave at least one intact
     // after six isolated corrupt samples. Bucket hits only nominate
     // candidates; original samples still decide the conflict.
-    let offsets = [256, 1017, 1776, 512, 768, 1280, 1536]
-    let keys = []
+    let anchors = []
     for start in starts {
+      let offsets = [256, 1017, 1776, 512, 768, 1280, 1536]
+      // Add one low-crest slope word per quarter. An isolated impulse
+      // contributes at most two large steps; flat runs have no direction
+      // changes. The score is invariant to polarity and uniform gain.
+      for q in 0..<4 {
+        let mut best = 0.0
+        let mut offset = -1
+        for block in 0..<32 {
+          let off = q * 512 + block * 16
+          let mut peak = 0.0
+          let mut total = 0.0
+          let mut rising = 0
+          let mut falling = 0
+          for i in (start + off)..<(start + off + 14) {
+            let d = source[i + 1] - source[i]
+            if d > 0.0 {
+              rising += 1
+            } else if d < 0.0 {
+              falling += 1
+            }
+            if d.abs() > peak {
+              peak = d.abs()
+            }
+            total += d.abs()
+          }
+          if peak > 0.0 && rising >= 3 && falling >= 3 && total / peak > best {
+            best = total / peak
+            offset = off
+          }
+        }
+        if offset >= 0 && !offsets.contains(offset) {
+          offsets.push(offset)
+        }
+      }
+      let keys = []
       for off in offsets {
         let mut word = 0
         for i in (start + off)..<(start + off + 14) {
           word = slope_word(word, source[i], source[i + 1])
         }
         let key = polarity_key(word)
-        keys.push(key)
+        keys.push((off, key))
         hits[key] = []
       }
+      anchors.push(keys)
     }
     let mut word = 0
     for i in 0..<(target.length() - 1) {
@@ -949,8 +984,8 @@ fn check_shift(
       let mut full = false
       let clip = source[start:start + 2048].to_owned()
       let checked : Map[Int32, Bool] = Map([])
-      for k, off in offsets {
-        let bucket = hits[keys[j * offsets.length() + k]]
+      for (off, key) in anchors[j] {
+        let bucket = hits[key]
         if bucket.length() == 32 {
           full = true
         }

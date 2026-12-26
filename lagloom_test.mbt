@@ -917,7 +917,7 @@ test "alternating decoys saturate full slope hashes before the real splice" {
 }
 
 ///|
-test "impulses across three anchors do not hide a quiet splice" {
+test "impulses across all fixed anchors do not hide a quiet splice" {
   let mut seed = 281
   fn sample() -> Double {
     seed = (seed * 1664525 + 1013904223) & 0x7fffffff
@@ -934,7 +934,8 @@ test "impulses across three anchors do not hide a quiet splice" {
     for i in 25088..<27136 {
       b[i] = -0.01 * a[i - delay]
     }
-    for off in [256, 257, 1017, 1018, 1776, 1777] {
+    for off in [256, 512, 768, 1017, 1280, 1536, 1776] {
+      b[25089 + off] = 0.04
       b[25088 + off] = 0.04
     }
     for (x, y, sign) in [(a, b, 1), (b, a, -1)] {
