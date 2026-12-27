@@ -1012,3 +1012,24 @@ test "local polarity changes block export at fixed lag, including the tail" {
     }
   }
 }
+
+///|
+test "two short blocks confirm local polarity without treating a single spike as a splice" {
+  let mut seed = 271
+  let a = Array::makei(8192, _ => {
+    seed = seed * 48271 % 32749
+    seed.to_double() / 16374.0 - 1.0
+  })
+  for start in [0, 2049, 4095, 7936] {
+    let b = a.copy()
+    b[start + 96] = -8.0 * a[start + 96]
+    assert_eq(@lagloom.review(a, b, 128).unwrap().advice, "shift")
+    for i in start..<(start + 256) {
+      b[i] = -a[i]
+    }
+    let r = @lagloom.review(a, b, 128).unwrap()
+    assert_eq(r.advice, "polarity_conflict")
+    assert_eq(r.conflict.unwrap().lag, 0)
+    assert_true(@lagloom.review_wav(a, b, 128, 8000) is None)
+  }
+}

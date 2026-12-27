@@ -3,7 +3,7 @@
 svg{width:100%;display:block;margin:12px 0;background:repeating-linear-gradient(90deg,#293a43 0 1px,transparent 1px 10%)}input{accent-color:var(--accent)}input[type=range]{vertical-align:middle;width:clamp(100px,21vw,250px)}#m{color:var(--warn)}#review{white-space:pre-line;line-height:1.65;font-size:14px;color:var(--muted)}#metrics{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}#metrics strong{display:block;font-size:21px}#file{width:1px;height:1px;position:absolute;opacity:0}.file:focus-within{outline:2px solid var(--accent)}.tag{font-size:14px;font-weight:600}#message{margin:8px 0 0}#title{color:var(--accent)}#source{overflow-wrap:anywhere}#delay{display:inline-block;width:75px;text-align:right}
 #spans{border-top:1px solid var(--line);padding-top:12px;margin:12px 0}#spans strong{color:var(--accent)}#spans .line{font-variant-numeric:tabular-nums;justify-content:flex-start;gap:0 16px;font-size:14px;padding-top:6px}#spans .line span:nth-child(2){color:var(--warn)}#spans .line button{font-size:13px;padding:4px 10px}#spans output{color:var(--accent)}#spans .line{row-gap:6px;margin-top:4px}.timeline{position:relative;margin:12px 0 6px;height:6px;background:var(--line);border-radius:4px}.timeline span{position:absolute;height:100%;background:var(--accent);border-radius:4px}</style><main><header><b>LagLoom</b><small>MOONBIT　/　AUDIO LAB　　v0.18.1</small></header>
 <h1>两条音轨，相差多少毫秒？</h1><p>用波形测量时间差、辨别反相，遇到重复节奏时提示复核。音频只在本机处理。</p>
-<nav><button>双轨录制</button><button>反相录音</button><button>循环纯音</button><button>无关录音</button><button>时钟漂移</button><button>掉音与错剪</button><button>大偏移与漂移</button><button>渐弱重复</button><button>超范围串音</button><button>长短轨定位</button><button>零漂移边界</button><button>固定延迟胜出</button><button>漂移方向冲突</button><button>片头与正文错位</button><button>跨窗错剪</button><label class="file">导入两段 WAV ↑<input type="file" id="file" multiple accept=".wav,audio/wav"></label></nav>
+<nav><button>双轨录制</button><button>反相录音</button><button>循环纯音</button><button>无关录音</button><button>时钟漂移</button><button>掉音与错剪</button><button>大偏移与漂移</button><button>渐弱重复</button><button>超范围串音</button><button>长短轨定位</button><button>零漂移边界</button><button>固定延迟胜出</button><button>漂移方向冲突</button><button>片头与正文错位</button><button>跨窗错剪</button><button>短时反相</button><label class="file">导入两段 WAV ↑<input type="file" id="file" multiple accept=".wav,audio/wav"></label></nav>
 <section><div class="line"><span id="source" class="tag">合成信号</span><label id="slider">注入延迟 <input type="range" id="shift" min="-1800" max="1800" step="12" value="864"><output id="delay"></output></label></div>
 <svg viewBox="0 0 960 180" aria-label="两条音轨的振幅包络" role="img"><path d="M0 44H960M0 136H960" stroke="#476073"/><path id="x" stroke-width="1.6" stroke="#7ae8c6"/><path id="y" stroke-width="1.6" stroke="#ffb480"/></svg>
 <div class="line"><small><span id="title">● A 参考轨</span>　　 <span id="m">● B 对照轨</span></small><label class="tag"><input id="align" type="checkbox"> 预览时间对齐</label></div>
@@ -140,7 +140,7 @@ function analyze(){
     $('message').textContent=available+' 个完整窗口未形成稳定拟合。请检查静音或剪辑点，分段测量。'
   }else if(advice==='polarity_conflict'){
     $('result').textContent='局部极性相反，需复核'
-    $('message').textContent='A 轨从 '+(review.conflict.start_a/rate*1000).toFixed(2)+' ms 开始的 384 点与整段极性相反。请分段检查，暂不统一反相或移动。'
+    $('message').textContent='A 轨从 '+(review.conflict.start_a/rate*1000).toFixed(2)+' ms 附近与整段极性相反。请分段检查，暂不统一反相或移动。'
   }else if(advice==='window_conflict'){
     const c=review.conflict
     $('result').textContent='局部偏移冲突，需复核'
@@ -225,6 +225,13 @@ function synth(i){
   let seed=527
   const rand=()=>((seed=seed*16807%2147483647)/2147483647-.5)*2
   const delay=Number($('shift').value);injected=delay;$('delay').textContent=(delay/48).toFixed(2)+' ms'
+  if(i===15){
+    a=Array.from({length:16384},()=>rand()*.25)
+    b=a.map((v,k)=>k>=4095&&k<4351?-v:v)
+    limit=256
+    $('source').textContent='没有延迟，但 B 轨在第 4095 点起反相 256 点（约 5.33 ms）'
+    analyze();return
+  }
   if(i===14){
     a=Array.from({length:7*2048},(_,k)=>rand()*(k<2048 ? .8 : .2))
     b=a.map((_,k)=>a[k-(k>=7168&&k<9216?-80:100)]||0)

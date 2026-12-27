@@ -1130,21 +1130,35 @@ fn polarity_conflict(
 ) -> WindowConflict? {
   let lag = result.lag
   let first = if lag < 0 { -lag } else { 0 }
-  let last = overlap_end(a, b, lag) - 384
-  let mut x = first
-  while x <= last {
+  let end = overlap_end(a, b, lag)
+  fn opposite(x : Int32, size : Int32, cutoff : Double) -> Bool {
     let y = x + lag
-    if centered(a[x:x + 384].to_owned(), 384) is Some(u) &&
-      centered(b[y:y + 384].to_owned(), 384) is Some(v) {
-      let rho = correlation(u, v, 0)
-      if rho.abs() >= 0.80 && (rho < 0.0) != (result.rho < 0.0) {
+    guard centered(a[x:x + size].to_owned(), size) is Some(u) &&
+      centered(b[y:y + size].to_owned(), size) is Some(v) else {
+      return false
+    }
+    let rho = correlation(u, v, 0)
+    rho.abs() >= cutoff && (rho < 0.0) != (result.rho < 0.0)
+  }
+  // Preserve the long, noise-tolerant check. A short splice must reverse
+  // two disjoint blocks independently, so one isolated click cannot vote twice.
+  for size in [384, 192] {
+    let last = end - size
+    let mut x = first
+    while x <= last {
+      let hit = if size == 384 {
+        opposite(x, size, 0.80)
+      } else {
+        opposite(x, 96, 0.95) && opposite(x + 96, 96, 0.95)
+      }
+      if hit {
         return Some({ start_a: x, lag, reliable: false, })
       }
+      if x == last {
+        break
+      }
+      x = (x + size / 3).min(last)
     }
-    if x == last {
-      break
-    }
-    x = (x + 128).min(last)
   }
   None
 }

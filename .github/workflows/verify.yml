@@ -22,6 +22,7 @@ jobs:
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
       - run: moon version --all
       - run: moon check --deny-warn --target wasm,wasm-gc,js,native
+      - run: moon test --target wasm,wasm-gc,js,native
       - run: moon test --target wasm,wasm-gc,js,native --release
       - run: moon build --target js --release
       - run: node demo/build.cjs
@@ -117,6 +118,9 @@ jobs:
           document.querySelectorAll('nav button')[14].click()
           if (!document.getElementById('message').textContent.includes('-80 点') ||
               !document.getElementById('align').disabled) throw Error('cross-window edit')
+          document.querySelectorAll('nav button')[15].click()
+          if (!document.getElementById('result').textContent.includes('局部极性') ||
+              !document.getElementById('exportWav').disabled) throw Error('short polarity change')
           // B was decoded from 32 kHz into the example's 48 kHz clock.
           synth(0)
           inputRates = [48000, 32000]

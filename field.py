@@ -204,3 +204,29 @@ for c,(k,repeated),r in zip(trials,positions,results):
         assert r.get(field)==k,r
 assert len(results)==540
 print("PASS",len(results),"quiet and noisy copies vs unrelated speech, on and beyond the boundary")
+
+
+def check_short_inversions():
+    # NumPy chooses the high-energy region independently of review's grid.
+    jobs = []
+    for clip in clips:
+        a = np.pad(clip, (256,256))
+        start = int(np.argmax(np.convolve(a*a, np.ones(512), 'valid')))
+        for lag, sign in [(-71,-1),(113,1)]:
+            for edited in (False, True):
+                b = sign*a.copy()
+                if edited:
+                    b[start:start+256] *= -1
+                jobs.append((edited,lag,sign,dict(a=a.tolist(),b=shift(b,lag).tolist(),limit=256)))
+    result = subprocess.run(['node','cli.cjs','--review'],text=True,capture_output=True,
+        input=''.join(json.dumps(row)+'\n' for _,_,_,row in jobs))
+    assert result.returncode==1,result.stderr
+    for (edited,lag,sign,_),line in zip(jobs,result.stdout.splitlines(),strict=True):
+        r=json.loads(line)
+        if edited:
+            assert r['advice'] in ('weak','polarity_conflict'),r
+        else:
+            assert r['advice']=='shift' and r['result']['lag']==lag and sign*r['result']['rho']>0,r
+    print('PASS 36 speech controls and 36 short inversions with known timing')
+
+check_short_inversions()
