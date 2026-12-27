@@ -16,6 +16,7 @@ fn decode(input : String) -> Input? {
 }
 
 ///|
+#export_name("run")
 pub fn run(input : String) -> String {
   guard decode(input) is Some(request) else { return "null" }
   @lib.estimate(request.a, request.b, request.limit)
@@ -24,6 +25,7 @@ pub fn run(input : String) -> String {
 }
 
 ///|
+#export_name("clip")
 pub fn clip(input : String) -> String {
   guard decode(input) is Some(request) else { return "null" }
   @lib.estimate_clip(request.a, request.b, request.limit)
@@ -32,6 +34,7 @@ pub fn clip(input : String) -> String {
 }
 
 ///|
+#export_name("review")
 pub fn review(input : String) -> String {
   guard decode(input) is Some(request) else { return "null" }
   @lib.review(request.a, request.b, request.limit)
@@ -40,11 +43,13 @@ pub fn review(input : String) -> String {
 }
 
 ///|
+#export_name("drift")
 pub fn drift(input : String, window : Int32) -> String {
   drift_at(input, window, 0)
 }
 
 ///|
+#export_name("drift_at")
 pub fn drift_at(input : String, window : Int32, baseline : Int32) -> String {
   guard decode(input) is Some(request) else { return "null" }
   @lib.trend(request.a, request.b, window, request.limit, baseline~)
@@ -53,6 +58,7 @@ pub fn drift_at(input : String, window : Int32, baseline : Int32) -> String {
 }
 
 ///|
+#export_name("align")
 pub fn align(
   input : String,
   window : Int32,
@@ -72,12 +78,14 @@ pub fn align(
 }
 
 ///|
+#export_name("wav")
 pub fn wav(input : String, rate : Int32) -> Bytes {
   guard decode(input) is Some(req) else { return b"" }
   @lib.review_wav(req.a, req.b, req.limit, rate).unwrap_or(b"")
 }
 
 ///|
+#export_name("preview")
 pub fn preview(bytes : Bytes) -> String {
   match @lib.decode_pcm16(bytes) {
     Ok(clip) => @json.to_json(clip).stringify()

@@ -1,6 +1,6 @@
 # 两个剪辑点能否对齐
 
-执行 `moon test -f 'quickstart*'`。这四个例子只依赖 MoonBit 的公共接口，不需要下载音频。
+执行 `moon test -f 'quickstart*'`。这五个例子只依赖 MoonBit 的公共接口，不需要下载音频。
 
 ## B 轨比短片段晚 4,800 个采样点
 

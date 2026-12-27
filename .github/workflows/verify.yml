@@ -21,6 +21,7 @@ jobs:
           curl --retry 3 -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
       - run: moon version --all
+      - run: moon check --deny-warn --target wasm,wasm-gc,js,native
       - run: moon test --target wasm,wasm-gc,js,native --release
       - run: moon build --target js --release
       - run: node demo/build.cjs
@@ -36,6 +37,7 @@ jobs:
           dest="$(mktemp -d)"
           unzip -q _build/publish/*.zip -d "$dest"
           cd "$dest"
+          moon check --deny-warn --target wasm,wasm-gc,js,native
           moon run cmd/main | python -c 'import sys,json; r=json.load(sys.stdin); assert r["lag"]==19 and abs(r["rho"]+1)<1e-9 and r["reliable"] is True'
           moon test --target wasm,wasm-gc,js,native --release
           moon build --target js --release

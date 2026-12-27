@@ -20,7 +20,43 @@
 
 网页仅取首声道前 2 秒。标准 PCM16 在重采样前也会校验帧布局和字节率。分析使用两轨共同的 8–96 kHz 采样率，否则使用 48 kHz。与分析采样率一致的标准 PCM16 由 MoonBit 直接读取，需要重采样或其他支持的编码由浏览器解码。库函数 `decode_pcm16` 返回首声道预览和原始帧数，`review_wav` 对同采样率的输入重新复核，不接受外部指定的位移。漂移、冲突和弱信号不导出。该功能不能替代长录音的全程检查。
 
-## 先运行一次
+## 作为 MoonBit 库使用
+
+使用 `moonc 1.0.0-rc3` 或更高版本，先用 `moon version --all` 确认编译器版本。在已有 MoonBit 模块根目录安装 [jayjay9191/lagloom](https://mooncakes.io/docs/jayjay9191/lagloom)。
+
+```sh
+moon add jayjay9191/lagloom
+```
+
+新建子目录 `try_lagloom`，将以下内容保存为该目录的 `moon.pkg`。
+
+```moonbit
+import {
+  "jayjay9191/lagloom",
+}
+
+pkgtype(kind: "executable")
+```
+
+同目录的 `main.mbt` 只调用公开接口。
+
+```moonbit
+///|
+fn main {
+  let mut seed = 73
+  let a = Array::makei(256, _ => {
+    seed = seed * 48271 % 32749
+    seed.to_double() / 16374.0 - 1.0
+  })
+  let b = Array::makei(256, i => if i < 19 { 0.0 } else { -a[i - 19] * 0.4 })
+  let r = @lagloom.estimate(a, b, 60).unwrap()
+  println(r.lag)
+}
+```
+
+在模块根目录执行 `moon run try_lagloom`，应输出 `19`。B 轨比 A 轨晚 19 个采样点。示例用固定种子生成信号，不需要音频文件。
+
+## 从源码运行
 
 在项目根目录用 MoonBit 执行下面两条命令，无需下载样本。第一条应输出 JSON，`lag` 为 19，`rho` 接近 −1，`reliable` 为 true，表示 B 轨晚 19 点且反相。第二条运行[五个可执行示例](quickstart.mbt.md)。
 
@@ -56,9 +92,10 @@ moon run bench --target native --release
 
 ## 从源代码复跑
 
-使用 MoonBit 工具链，命令行桥接和演示构建另需 Node.js 20+。核心库只依赖 MoonBit 标准库。已在 Windows 的 moon 0.1.20261117、moonc 0.10.21、Node.js 24 下验证。原生目标需要本机 C 工具链。
+使用 MoonBit 工具链，命令行桥接和演示构建另需 Node.js 20+。核心库只依赖 MoonBit 标准库。Linux CI 使用稳定版工具链，对源码和解压后的包分别执行检查、四端测试和 JS 构建。原生目标需要本机 C 工具链。
 
 ```sh
+moon check --deny-warn --target wasm,wasm-gc,js,native
 moon run cmd/main
 moon test --target wasm,wasm-gc,js
 moon test --target native

@@ -29,9 +29,9 @@ fn shifted_pcm(
 ) -> Bytes {
   let size = frames * 2
   let buf = Buffer(capacity=44 + size)
-  buf.write_bytes(b"RIFF")
+  buf.write_bytesview(b"RIFF")
   buf.write_int_le(36 + size)
-  buf.write_bytes(b"WAVEfmt ")
+  buf.write_bytesview(b"WAVEfmt ")
   buf.write_int_le(16)
   buf.write_uint16_le(1)
   buf.write_uint16_le(1)
@@ -39,7 +39,7 @@ fn shifted_pcm(
   buf.write_int_le(rate * 2)
   buf.write_uint16_le(2)
   buf.write_uint16_le(16)
-  buf.write_bytes(b"data")
+  buf.write_bytesview(b"data")
   buf.write_int_le(size)
   for i in 0..<frames {
     let j = i + lag
