@@ -1191,7 +1191,16 @@ fn scan_displaced(
     }
     correlation(u, v, 0)
   }
+  // Constant halves have zero variance, so they cannot pass either
+  // Pearson vote. Ignore them before reserving a bucket or a check.
+  fn flat_half(track : Array[Double], start : Int32) -> Bool {
+    track[start:start + 192].all(v => v == track[start]) ||
+    track[start + 192:start + 384].all(v => v == track[start + 192])
+  }
   for y = first; y + 384 <= end; y = y + 128 {
+    if flat_half(b, y) {
+      continue
+    }
     if score(y - lag, y, 384).abs() >= 0.90 {
       continue
     }
@@ -1217,10 +1226,14 @@ fn scan_displaced(
     guard pending.get((polarity_key(left), polarity_key(right))) is Some(bucket) else {
       continue
     }
+    if flat_half(a, x) {
+      continue
+    }
     for y in bucket {
       let d = y - x
-      // Distant copies still require the full 2048-sample evidence.
-      if (d - lag).abs() <= 1 || (d - lag).abs() > 1024 {
+      // Fingerprints already nominate candidates over the entire track.
+      // Recheck near and distant copies with the same two-block test.
+      if (d - lag).abs() <= 1 {
         continue
       }
       checks += 1

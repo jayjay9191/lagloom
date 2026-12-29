@@ -651,13 +651,20 @@ test "another PHAT peak can mask a shorter verified edit" {
 }
 
 ///|
-test "off-grid distant edits require a complete matching window" {
+test "distant edits report a full matching block or two certified short halves" {
   let mut seed = 38
   let a = Array::makei(24576, _ => {
     seed = (seed * 1664525 + 1013904223) & 0x7fffffff
     seed.to_double() / 1073741824.0 - 1.0
   })
-  for (width, delay) in [(1024, 9216), (2048, 1025), (2048, 4096), (2048, 9216)] {
+  for
+    (width, delay) in [
+      (192, 9216),
+      (1024, 9216),
+      (2048, 1025),
+      (2048, 4096),
+      (2048, 9216),
+    ] {
     let start = if delay == 1025 { 20864 } else { 20867 }
     let b = Array::makei(a.length(), i => {
       if i >= start && i < start + width {
@@ -674,6 +681,12 @@ test "off-grid distant edits require a complete matching window" {
         let c = r.conflict.unwrap()
         assert_eq(c.lag, sign * delay)
         assert_eq(c.start_a, if sign > 0 { start - delay } else { start })
+      } else if width == 1024 {
+        assert_eq(r.advice, "window_conflict")
+        let c = r.conflict.unwrap()
+        assert_eq(c.lag, sign * delay)
+        let y0 = if sign > 0 { c.start_a + c.lag } else { c.start_a }
+        assert_true(y0 >= start && y0 + 384 <= start + width)
       } else {
         assert_true(r.conflict is None)
       }
@@ -1072,4 +1085,30 @@ test "short local delay changes veto shifting and WAV export in both directions"
     b[i] = a[i - 81]
   }
   assert_eq(@lagloom.review(a, b, 128).unwrap().advice, "shift")
+}
+
+///|
+test "silent lead-in cannot exhaust the budget before a distant 512-sample edit" {
+  let mut seed = 197
+  let a = Array::makei(16384, i => {
+    seed = (seed * 1664525 + 1013904223) & 0x7fffffff
+    if i < 2048 {
+      0.0
+    } else {
+      seed.to_double() / 1073741824.0 - 1.0
+    }
+  })
+  assert_eq(@lagloom.review(a, a, 128).unwrap().advice, "shift")
+  for d in [1025, 9216] {
+    let b = a.copy()
+    for i in 12293..<12805 {
+      b[i] = 0.02 - 0.7 * a[i - d]
+    }
+    for (x, y, sign) in [(a, b, 1), (b, a, -1)] {
+      let r = @lagloom.review(x, y, 128).unwrap()
+      assert_eq(r.advice, "window_conflict")
+      assert_eq(r.conflict.unwrap().lag, sign * d)
+      assert_true(@lagloom.review_wav(x, y, 128, 48000) is None)
+    }
+  }
 }
