@@ -1166,6 +1166,94 @@ fn polarity_conflict(
 }
 
 ///|
+// A 512-sample splice can disappear inside a reliable 2048-sample window.
+// Index two slope words per suspect B block. They nominate offsets only:
+// independent centered correlations must confirm both halves of the copy.
+fn scan_displaced(
+  a : Array[Double],
+  b : Array[Double],
+  lag : Int32,
+) -> WindowConflict? {
+  let first = if lag > 0 { lag } else { 0 }
+  let end = overlap_end(a, b, lag) + lag
+  let pending : Map[(Int32, Int32), Array[Int32]] = Map([])
+  fn word(track : Array[Double], start : Int32) -> Int32 {
+    let mut v = 0
+    for i in start..<(start + 14) {
+      v = slope_word(v, track[i], track[i + 1])
+    }
+    polarity_key(v)
+  }
+  fn score(x : Int32, y : Int32, n : Int32) -> Double {
+    guard centered(a[x:x + n].to_owned(), n) is Some(u) &&
+      centered(b[y:y + n].to_owned(), n) is Some(v) else {
+      return 0.0
+    }
+    correlation(u, v, 0)
+  }
+  for y = first; y + 384 <= end; y = y + 128 {
+    if score(y - lag, y, 384).abs() >= 0.90 {
+      continue
+    }
+    let key = (word(b, y + 80), word(b, y + 272))
+    match pending.get(key) {
+      None => pending[key] = [y]
+      Some(bucket) => if bucket.length() < 8 { bucket.push(y) }
+    }
+  }
+  if pending.is_empty() {
+    return None
+  }
+  let mut left = 0
+  let mut right = 0
+  let mut checks = 0
+  for i in 0..<(a.length() - 384 + 14) {
+    left = slope_word(left, a[i + 80], a[i + 81])
+    right = slope_word(right, a[i + 272], a[i + 273])
+    if i < 13 {
+      continue
+    }
+    let x = i - 13
+    guard pending.get((polarity_key(left), polarity_key(right))) is Some(bucket) else {
+      continue
+    }
+    for y in bucket {
+      let d = y - x
+      // Distant copies still require the full 2048-sample evidence.
+      if (d - lag).abs() <= 1 || (d - lag).abs() > 1024 {
+        continue
+      }
+      checks += 1
+      if checks > 4096 {
+        return None
+      }
+      let r = score(x, y, 192)
+      if r.abs() < 0.9999 {
+        continue
+      }
+      let t = score(x + 192, y + 192, 192)
+      if t.abs() >= 0.9999 && (r < 0.0) == (t < 0.0) {
+        return Some({ start_a: x, lag: d, reliable: false, })
+      }
+    }
+  }
+  None
+}
+
+///|
+fn displaced_block(
+  a : Array[Double],
+  b : Array[Double],
+  lag : Int32,
+) -> WindowConflict? {
+  if scan_displaced(a, b, lag) is Some(c) {
+    return Some(c)
+  }
+  guard scan_displaced(b, a, -lag) is Some(c) else { return None }
+  Some({ start_a: c.start_a + c.lag, lag: -c.lag, reliable: false, })
+}
+
+///|
 /// Cross-check the PHAT candidate with independent 2048-sample windows.
 /// Fewer than five windows can veto a shift but cannot establish drift.
 pub fn review(a : Array[Double], b : Array[Double], limit : Int32) -> Review? {
@@ -1219,6 +1307,18 @@ pub fn review(a : Array[Double], b : Array[Double], limit : Int32) -> Review? {
       baseline,
       windows,
       advice: "polarity_conflict",
+      conflict: Some(c),
+    })
+  }
+  if decision == "shift" &&
+    conflict is None &&
+    displaced_block(a, b, result.lag) is Some(c) {
+    return Some({
+      result,
+      trend: fit,
+      baseline,
+      windows,
+      advice: "window_conflict",
       conflict: Some(c),
     })
   }

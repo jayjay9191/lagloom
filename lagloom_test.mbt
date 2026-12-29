@@ -1041,3 +1041,35 @@ test "two short blocks confirm local polarity without treating a single spike as
     assert_true(@lagloom.review_wav(a, b, 128, 8000) is None)
   }
 }
+
+///|
+test "short local delay changes veto shifting and WAV export in both directions" {
+  let mut seed = 43
+  let a = Array::makei(8192, _ => {
+    seed = (seed * 1664525 + 1013904223) & 0x7fffffff
+    seed.to_double() / 1073741824.0 - 1.0
+  })
+  for (start, width) in [(3072, 512), (3090, 512), (3101, 1024)] {
+    let b = Array::makei(a.length(), i => {
+      if i < 17 {
+        0.0
+      } else if i >= start && i < start + width {
+        a[i - 98]
+      } else {
+        a[i - 17]
+      }
+    })
+    for (x, y, sign) in [(a, b, 1), (b, a, -1)] {
+      let r = @lagloom.review(x, y, 128).unwrap()
+      assert_eq(r.result.lag, sign * 17)
+      assert_eq(r.advice, "window_conflict")
+      assert_eq(r.conflict.unwrap().lag, sign * 98)
+      assert_true(@lagloom.review_wav(x, y, 128, 48000) is None)
+    }
+  }
+  let b = a.copy()
+  for i in 3072..<3264 {
+    b[i] = a[i - 81]
+  }
+  assert_eq(@lagloom.review(a, b, 128).unwrap().advice, "shift")
+}
