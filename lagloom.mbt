@@ -1173,7 +1173,11 @@ fn scan_displaced(
   a : Array[Double],
   b : Array[Double],
   lag : Int32,
+  half : Int32,
+  stride : Int32,
 ) -> WindowConflict? {
+  let span = 2 * half
+  let offset = half / 2 - 16
   let first = if lag > 0 { lag } else { 0 }
   let end = overlap_end(a, b, lag) + lag
   let pending : Map[(Int32, Int32), Array[Int32]] = Map([])
@@ -1194,17 +1198,35 @@ fn scan_displaced(
   // Constant halves have zero variance, so they cannot pass either
   // Pearson vote. Ignore them before reserving a bucket or a check.
   fn flat_half(track : Array[Double], start : Int32) -> Bool {
-    track[start:start + 192].all(v => v == track[start]) ||
-    track[start + 192:start + 384].all(v => v == track[start + 192])
+    // A single click in each otherwise silent half can correlate perfectly.
+    if half == 64 {
+      for at in [start, start + half] {
+        let mut changes = 0
+        for i in (at + 1)..<(at + half) {
+          if track[i] != track[i - 1] {
+            changes += 1
+          }
+          if changes >= 4 {
+            break
+          }
+        }
+        if changes < 4 {
+          return true
+        }
+      }
+      return false
+    }
+    track[start:start + half].all(v => v == track[start]) ||
+    track[start + half:start + span].all(v => v == track[start + half])
   }
-  for y = first; y + 384 <= end; y = y + 128 {
+  for y = first; y + span <= end; y = y + stride {
     if flat_half(b, y) {
       continue
     }
-    if score(y - lag, y, 384).abs() >= 0.90 {
+    if score(y - lag, y, span).abs() >= 0.90 {
       continue
     }
-    let key = (word(b, y + 80), word(b, y + 272))
+    let key = (word(b, y + offset), word(b, y + half + offset))
     match pending.get(key) {
       None => pending[key] = [y]
       Some(bucket) => if bucket.length() < 8 { bucket.push(y) }
@@ -1216,9 +1238,9 @@ fn scan_displaced(
   let mut left = 0
   let mut right = 0
   let mut checks = 0
-  for i in 0..<(a.length() - 384 + 14) {
-    left = slope_word(left, a[i + 80], a[i + 81])
-    right = slope_word(right, a[i + 272], a[i + 273])
+  for i in 0..<(a.length() - span + 14) {
+    left = slope_word(left, a[i + offset], a[i + offset + 1])
+    right = slope_word(right, a[i + half + offset], a[i + half + offset + 1])
     if i < 13 {
       continue
     }
@@ -1240,12 +1262,14 @@ fn scan_displaced(
       if checks > 4096 {
         return None
       }
-      let r = score(x, y, 192)
+      let r = score(x, y, half)
       if r.abs() < 0.9999 {
         continue
       }
-      let t = score(x + 192, y + 192, 192)
-      if t.abs() >= 0.9999 && (r < 0.0) == (t < 0.0) {
+      let t = score(x + half, y + half, half)
+      if t.abs() >= 0.9999 &&
+        (r < 0.0) == (t < 0.0) &&
+        (half == 192 || score(x, y, span).abs() >= 0.9999) {
         return Some({ start_a: x, lag: d, reliable: false, })
       }
     }
@@ -1259,11 +1283,17 @@ fn displaced_block(
   b : Array[Double],
   lag : Int32,
 ) -> WindowConflict? {
-  if scan_displaced(a, b, lag) is Some(c) {
-    return Some(c)
+  // Prefer the longer certificate in either direction. A 64-sample
+  // stride puts a whole 128-sample probe inside any 192-sample edit.
+  for (half, stride) in [(192, 128), (64, 64)] {
+    if scan_displaced(a, b, lag, half, stride) is Some(c) {
+      return Some(c)
+    }
+    if scan_displaced(b, a, -lag, half, stride) is Some(c) {
+      return Some({ start_a: c.start_a + c.lag, lag: -c.lag, reliable: false, })
+    }
   }
-  guard scan_displaced(b, a, -lag) is Some(c) else { return None }
-  Some({ start_a: c.start_a + c.lag, lag: -c.lag, reliable: false, })
+  None
 }
 
 ///|

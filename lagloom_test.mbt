@@ -659,6 +659,7 @@ test "distant edits report a full matching block or two certified short halves" 
   })
   for
     (width, delay) in [
+      (64, 9216),
       (192, 9216),
       (1024, 9216),
       (2048, 1025),
@@ -681,12 +682,15 @@ test "distant edits report a full matching block or two certified short halves" 
         let c = r.conflict.unwrap()
         assert_eq(c.lag, sign * delay)
         assert_eq(c.start_a, if sign > 0 { start - delay } else { start })
-      } else if width == 1024 {
+      } else if width == 1024 || width == 192 {
         assert_eq(r.advice, "window_conflict")
         let c = r.conflict.unwrap()
         assert_eq(c.lag, sign * delay)
         let y0 = if sign > 0 { c.start_a + c.lag } else { c.start_a }
-        assert_true(y0 >= start && y0 + 384 <= start + width)
+        assert_true(
+          y0 >= start &&
+          y0 + (if width == 192 { 128 } else { 384 }) <= start + width,
+        )
       } else {
         assert_true(r.conflict is None)
       }
@@ -1084,7 +1088,14 @@ test "short local delay changes veto shifting and WAV export in both directions"
   for i in 3072..<3264 {
     b[i] = a[i - 81]
   }
-  assert_eq(@lagloom.review(a, b, 128).unwrap().advice, "shift")
+  assert_eq(@lagloom.review(a, b, 128).unwrap().advice, "window_conflict")
+  for i in 3072..<3584 {
+    b[i] = if i < 3328 { a[i - 81] } else { -a[i - 81] }
+  }
+  for (x, y) in [(a, b), (b, a)] {
+    assert_eq(@lagloom.review(x, y, 128).unwrap().advice, "window_conflict")
+    assert_true(@lagloom.review_wav(x, y, 128, 48000) is None)
+  }
 }
 
 ///|

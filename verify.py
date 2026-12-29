@@ -298,11 +298,19 @@ cases = []
 for steps in [[200]*6,[200]+[199]*5,[200]+[198]*5,[200]+[-80]*5,[200]*3+[-80]*3]:
     b = np.concatenate([np.roll(row,d) for row,d in zip(noise,steps)])
     cases.append(dict(a=noise.ravel().tolist(),b=b.tolist(),limit=4000))
+# Rolling individual windows also moves their last 199/200 samples to
+# the front. Keep these real splices and test tolerance without wraparound.
+for steps in [[200]*6,[200]+[199]*5]:
+    b = np.concatenate([np.pad(row[:-d], (d, 0)) for row,d in zip(noise,steps)])
+    cases.append(dict(a=noise.ravel().tolist(),b=b.tolist(),limit=4000))
 job = subprocess.run(["node","cli.cjs","--review"],input="".join(json.dumps(x)+"\n" for x in cases),
                      capture_output=True,text=True)
 assert job.returncode == 1, job.stderr
 reviews = list(map(json.loads,job.stdout.splitlines()))
-assert [r["advice"] for r in reviews] == ["shift","shift","offset_conflict","offset_conflict","inconsistent"],reviews
+assert [r["advice"] for r in reviews] == ["window_conflict","window_conflict","offset_conflict","offset_conflict","inconsistent","shift","shift"],reviews
+for r,delay in zip(reviews,[200,199]):
+    c = r["conflict"]
+    assert c["lag"] == delay - 2048 and (c["start_a"] + c["lag"]) % 2048 <= delay - 128, c
 assert all(r["result"]["lag"]==200 and r["result"]["reliable"] for r in reviews)
 print("PASS whole-track vs local shifts, inclusive tolerance and equal-length edits")
 
