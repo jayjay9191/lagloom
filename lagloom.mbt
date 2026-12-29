@@ -1142,7 +1142,9 @@ fn polarity_conflict(
   }
   // Preserve the long, noise-tolerant check. A short splice must reverse
   // two disjoint blocks independently, so one isolated click cannot vote twice.
-  for size in [384, 192] {
+  // At stride 32, even the worst phase leaves 224 - 31 >= 192
+  // samples for both votes. Keep the long scan at its original stride.
+  for (size, stride) in [(384, 128), (192, 32)] {
     let last = end - size
     let mut x = first
     while x <= last {
@@ -1157,7 +1159,7 @@ fn polarity_conflict(
       if x == last {
         break
       }
-      x = (x + size / 3).min(last)
+      x = (x + stride).min(last)
     }
   }
   None

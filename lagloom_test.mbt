@@ -1020,11 +1020,19 @@ test "two short blocks confirm local polarity without treating a single spike as
     seed = seed * 48271 % 32749
     seed.to_double() / 16374.0 - 1.0
   })
-  for start in [0, 2049, 4095, 7936] {
+  for
+    (start, width) in [
+      (0, 256),
+      (2049, 224),
+      (2079, 224),
+      (4095, 256),
+      (7936, 256),
+      (7968, 224),
+    ] {
     let b = a.copy()
     b[start + 96] = -8.0 * a[start + 96]
     assert_eq(@lagloom.review(a, b, 128).unwrap().advice, "shift")
-    for i in start..<(start + 256) {
+    for i in start..<(start + width) {
       b[i] = -a[i]
     }
     let r = @lagloom.review(a, b, 128).unwrap()

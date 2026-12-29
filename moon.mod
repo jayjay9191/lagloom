@@ -1,6 +1,6 @@
 name = "jayjay9191/lagloom"
 
-version = "0.18.2"
+version = "0.18.3"
 
 readme = "README.md"
 
