@@ -1175,9 +1175,9 @@ fn scan_displaced(
   lag : Int32,
   half : Int32,
   stride : Int32,
+  offset : Int32,
 ) -> WindowConflict? {
   let span = 2 * half
-  let offset = half / 2 - 16
   let first = if lag > 0 { lag } else { 0 }
   let end = overlap_end(a, b, lag) + lag
   let pending : Map[(Int32, Int32), Array[Int32]] = Map([])
@@ -1283,13 +1283,15 @@ fn displaced_block(
   b : Array[Double],
   lag : Int32,
 ) -> WindowConflict? {
-  // Prefer the longer certificate in either direction. A 64-sample
-  // stride puts a whole 128-sample probe inside any 192-sample edit.
-  for (half, stride) in [(192, 128), (64, 64)] {
-    if scan_displaced(a, b, lag, half, stride) is Some(c) {
+  // Prefer the longer certificate in either direction. A 32-sample
+  // stride puts a whole 128-sample probe inside any 160-sample edit.
+  // Disjoint slope words let one local perturbation miss either key
+  // without weakening the two half-window and full-window checks.
+  for (half, stride, offset) in [(192, 128, 80), (64, 32, 16), (64, 32, 32)] {
+    if scan_displaced(a, b, lag, half, stride, offset) is Some(c) {
       return Some(c)
     }
-    if scan_displaced(b, a, -lag, half, stride) is Some(c) {
+    if scan_displaced(b, a, -lag, half, stride, offset) is Some(c) {
       return Some({ start_a: c.start_a + c.lag, lag: -c.lag, reliable: false, })
     }
   }

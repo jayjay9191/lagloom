@@ -1123,3 +1123,29 @@ test "silent lead-in cannot exhaust the budget before a distant 512-sample edit"
     }
   }
 }
+
+///|
+test "off-grid edits and one reversed slope must not permit WAV export" {
+  let mut seed = 772
+  let a = Array::makei(8192, _ => {
+    seed = (seed * 1664525 + 1013904223) & 0x7fffffff
+    seed.to_double() / 1073741824.0 - 1.0
+  })
+  a[2100] = 0.0001
+  a[2101] = -0.0001
+  for width in [160, 192] {
+    let b = a.copy()
+    for i in 4097..<(4097 + width) {
+      b[i] = a[i - 2048]
+    }
+    if width == 160 {
+      b[4149] = 0.0002
+    }
+    for (x, y, d) in [(a, b, 2048), (b, a, -2048)] {
+      let r = @lagloom.review(x, y, 128).unwrap()
+      assert_eq(r.advice, "window_conflict")
+      assert_eq(r.conflict.unwrap().lag, d)
+      assert_true(@lagloom.review_wav(x, y, 128, 48000) is None)
+    }
+  }
+}
