@@ -266,3 +266,28 @@ def check_noisy_edits():
     print("PASS noisy speech edits", checked, "and clean timing controls", 2*len(clips))
 
 check_noisy_edits()
+
+def check_displaced_speech():
+    # A clean source stays in place while a noisy copy replaces 64 ms.
+    # The delay is correct globally, but cannot be applied across the splice.
+    a = np.concatenate([0.65 * clips[i] for i in (1, 15, 4, 8, 5, 17, 0, 16)])[:16000]
+    cases = []
+    for seed in (0, 1, 6, 14):
+        b = shift(a, -58) + np.random.default_rng(seed).normal(0, 0.002, len(a))
+        cases.append(dict(a=a.tolist(), b=b.tolist(), limit=128))
+        b[9162:9674] += a[6649:7161] - a[9220:9732]
+        cases.append(dict(a=a.tolist(), b=b.tolist(), limit=128))
+    out = subprocess.run(["node", "cli.cjs", "--review"], text=True,
+                         input="".join(json.dumps(c)+"\n" for c in cases),
+                         capture_output=True)
+    rows = list(map(json.loads, out.stdout.splitlines()))
+    assert len(rows) == len(cases) and out.returncode in (0, 1), out.stderr
+    for i, row in enumerate(rows):
+        assert row["result"]["lag"] == -58, row
+        if i % 2:
+            assert row["advice"] == "window_conflict" and row["conflict"]["lag"] == 2513, row
+        else:
+            assert row["advice"] == "shift", row
+    print("PASS displaced speech and paired controls", len(rows))
+
+check_displaced_speech()

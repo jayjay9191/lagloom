@@ -1340,6 +1340,9 @@ fn displaced_block(
       (64, 32, 16, 1),
       (64, 32, 32, 1),
       (64, 32, 32, 11),
+      // Vary both the phase and baseline so that a flipped slope in
+      // the 11-sample probe need not suppress a strong noisy match.
+      (64, 32, 8, 19),
     ] {
     if scan_displaced(a, b, lag, half, stride, offset, step) is Some(c) {
       return Some(c)
