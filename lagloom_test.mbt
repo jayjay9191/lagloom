@@ -1149,3 +1149,32 @@ test "off-grid edits and one reversed slope must not permit WAV export" {
     }
   }
 }
+
+///|
+test "noisy splices veto WAV export only with sustained displaced evidence" {
+  let mut seed = 629
+  fn sample() -> Double {
+    seed = (seed * 1664525 + 1013904223) & 0x7fffffff
+    seed.to_double() / 1073741824.0 - 1.0
+  }
+  let a = Array::makei(8192, _ => sample() * 0.25)
+  let noise = Array::makei(8192, _ => sample() * 0.005)
+  for (delay, width) in [(97, 0), (97, 512), (3072, 1024)] {
+    let b = Array::makei(a.length(), i => {
+      let v = if i >= 3500 && i < 3500 + width { a[i - delay] } else { a[i] }
+      v + noise[i]
+    })
+    for (x, y, d) in [(a, b, delay), (b, a, -delay)] {
+      let r = @lagloom.review(x, y, 128).unwrap()
+      assert_eq(r.result.lag, 0)
+      if width == 0 {
+        assert_eq(r.advice, "shift")
+        assert_true(@lagloom.review_wav(x, y, 128, 8000) is Some(_))
+      } else {
+        assert_eq(r.advice, "window_conflict")
+        assert_eq(r.conflict.unwrap().lag, d)
+        assert_true(@lagloom.review_wav(x, y, 128, 8000) is None)
+      }
+    }
+  }
+}

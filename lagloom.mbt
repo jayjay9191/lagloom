@@ -1176,17 +1176,24 @@ fn scan_displaced(
   half : Int32,
   stride : Int32,
   offset : Int32,
+  step : Int32,
 ) -> WindowConflict? {
   let span = 2 * half
   let first = if lag > 0 { lag } else { 0 }
   let end = overlap_end(a, b, lag) + lag
   let pending : Map[(Int32, Int32), Array[Int32]] = Map([])
+  // Quantization can tie a pair in the source but noise almost always
+  // breaks that tie in the copy. In the secondary index only, group ties
+  // with rising slopes; correlation still decides every proposed match.
+  fn key(v : Int32) -> Int32 {
+    polarity_key(if step == 1 { v } else { v & 0x0aaaaaaa })
+  }
   fn word(track : Array[Double], start : Int32) -> Int32 {
     let mut v = 0
     for i in start..<(start + 14) {
-      v = slope_word(v, track[i], track[i + 1])
+      v = slope_word(v, track[i], track[i + step])
     }
-    polarity_key(v)
+    key(v)
   }
   fn score(x : Int32, y : Int32, n : Int32) -> Double {
     guard centered(a[x:x + n].to_owned(), n) is Some(u) &&
@@ -1219,6 +1226,33 @@ fn scan_displaced(
     track[start:start + half].all(v => v == track[start]) ||
     track[start + half:start + span].all(v => v == track[start + half])
   }
+  // A noisy match needs independent support outside the fingerprint
+  // window. Require the same signed delay across three disjoint blocks,
+  // plus a substantial improvement over the proposed whole-track shift.
+  fn supported(x : Int32, y : Int32, negative : Bool) -> Bool {
+    let mut votes = 0
+    for delta in [-128, -64, 0, 64, 128, 192] {
+      let u = x + delta
+      let v = y + delta
+      if u < 0 || v < first || u + 64 > a.length() || v + 64 > end {
+        votes = 0
+        continue
+      }
+      let r = score(u, v, 64)
+      if r.abs() < 0.97 || (r < 0.0) != negative {
+        votes = 0
+        continue
+      }
+      votes += 1
+      if votes >= 3 &&
+        score(u - 128, v - 128, 192) * (if negative { -1.0 } else { 1.0 }) >=
+        0.985 &&
+        score(v - 128 - lag, v - 128, 192).abs() < 0.80 {
+        return true
+      }
+    }
+    false
+  }
   for y = first; y + span <= end; y = y + stride {
     if flat_half(b, y) {
       continue
@@ -1237,17 +1271,18 @@ fn scan_displaced(
   }
   let mut left = 0
   let mut right = 0
+  // A partial overlap near a cut can pass the noisy test a few samples
+  // before a complete copy. Prefer exact evidence within this scan.
+  let mut fallback : WindowConflict? = None
   let mut checks = 0
   for i in 0..<(a.length() - span + 14) {
-    left = slope_word(left, a[i + offset], a[i + offset + 1])
-    right = slope_word(right, a[i + half + offset], a[i + half + offset + 1])
+    left = slope_word(left, a[i + offset], a[i + offset + step])
+    right = slope_word(right, a[i + half + offset], a[i + half + offset + step])
     if i < 13 {
       continue
     }
     let x = i - 13
-    guard pending.get((polarity_key(left), polarity_key(right))) is Some(bucket) else {
-      continue
-    }
+    guard pending.get((key(left), key(right))) is Some(bucket) else { continue }
     if flat_half(a, x) {
       continue
     }
@@ -1260,21 +1295,31 @@ fn scan_displaced(
       }
       checks += 1
       if checks > 4096 {
-        return None
+        return fallback
       }
       let r = score(x, y, half)
-      if r.abs() < 0.9999 {
+      if r.abs() < 0.97 || (half != 64 && r.abs() < 0.9999) {
         continue
       }
       let t = score(x + half, y + half, half)
-      if t.abs() >= 0.9999 &&
-        (r < 0.0) == (t < 0.0) &&
-        (half == 192 || score(x, y, span).abs() >= 0.9999) {
+      if (r < 0.0) != (t < 0.0) {
+        continue
+      }
+      let exact = r.abs() >= 0.9999 &&
+        t.abs() >= 0.9999 &&
+        (half == 192 || score(x, y, span).abs() >= 0.9999)
+      if exact {
         return Some({ start_a: x, lag: d, reliable: false, })
+      }
+      if fallback is None &&
+        half == 64 &&
+        t.abs() >= 0.97 &&
+        supported(x, y, r < 0.0) {
+        fallback = Some({ start_a: x, lag: d, reliable: false, })
       }
     }
   }
-  None
+  fallback
 }
 
 ///|
@@ -1287,11 +1332,19 @@ fn displaced_block(
   // stride puts a whole 128-sample probe inside any 160-sample edit.
   // Disjoint slope words let one local perturbation miss either key
   // without weakening the two half-window and full-window checks.
-  for (half, stride, offset) in [(192, 128, 80), (64, 32, 16), (64, 32, 32)] {
-    if scan_displaced(a, b, lag, half, stride, offset) is Some(c) {
+  // The fallback short key compares samples farther apart. Smooth speech
+  // often keeps this ordering even when adjacent slopes flip in noise.
+  for
+    (half, stride, offset, step) in [
+      (192, 128, 80, 1),
+      (64, 32, 16, 1),
+      (64, 32, 32, 1),
+      (64, 32, 32, 11),
+    ] {
+    if scan_displaced(a, b, lag, half, stride, offset, step) is Some(c) {
       return Some(c)
     }
-    if scan_displaced(b, a, -lag, half, stride, offset) is Some(c) {
+    if scan_displaced(b, a, -lag, half, stride, offset, step) is Some(c) {
       return Some({ start_a: c.start_a + c.lag, lag: -c.lag, reliable: false, })
     }
   }

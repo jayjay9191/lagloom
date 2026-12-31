@@ -230,3 +230,39 @@ def check_short_inversions():
     print('PASS 36 speech controls and 36 short inversions with known timing')
 
 check_short_inversions()
+
+# Rotate the pinned recordings to vary the energy and speech at the cut.
+# Check only strong, unambiguous copies and the unedited controls.
+def check_noisy_edits():
+    checked = 0
+    for delay in (97, 3072):
+        gen = np.random.default_rng(177792)
+        for width in (0, 512, 1024, 1536, 2048):
+            cases = []
+            for i in range(len(clips)):
+                a = np.concatenate([clips[(i+j) % len(clips)] for j in range(7)])[:16000] * .65
+                b = a.copy()
+                x = 5504
+                ref = a[x-delay:x-delay+width]
+                b[x:x+width] = ref
+                b += gen.normal(0, .002, len(a))
+                if width:
+                    edit = b[x:x+width]
+                    if not (np.corrcoef(ref, edit)[0,1] > .99 and
+                            abs(np.corrcoef(a[x:x+width], edit)[0,1]) < .3):
+                        continue
+                cases.append(dict(a=a.tolist(), b=b.tolist(), limit=128))
+            out = subprocess.run(["node", "cli.cjs", "--review"], text=True,
+                input="".join(json.dumps(c)+"\n" for c in cases), capture_output=True)
+            rows = list(map(json.loads, out.stdout.splitlines()))
+            assert len(rows) == len(cases) and out.returncode in (0, 1), out.stderr
+            for r in rows:
+                if width:
+                    assert r["advice"] in ("window_conflict", "offset_conflict"), r
+                    checked += 1
+                else:
+                    assert r["advice"] == "shift" and r["result"]["lag"] == 0, r
+    assert checked == 109, checked
+    print("PASS noisy speech edits", checked, "and clean timing controls", 2*len(clips))
+
+check_noisy_edits()
